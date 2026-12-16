@@ -22,9 +22,6 @@ local TICK = 50             -- milliseconds
 -- is not fought: the effect itself is given next to no length while there is stamina.
 local BREATH = "/Script/Dungeons.Default__DodgeRechargingGameplayEffect"
 local SHORT = 0.05          -- seconds
--- Roll charges turned out not to decide whether you can roll (nought of them still rolled). The game has an
--- effect that by its name switches rolling off, so exhaustion wears that.
-local NO_ROLL = "/Script/Dungeons.SuppressRollModeGameplayEffect"
 local DROPS = "/Game/Effects/ParticleSystems/PlayerGenericVFX/PS_SweatDrops.PS_SweatDrops"
 local OVERLAY = "DevKitStamina"
 
@@ -96,17 +93,20 @@ local function breath(short)
     if math.abs(length.ScalableFloatMagnitude.Value - value) > 0.001 then length.ScalableFloatMagnitude.Value = value end
 end
 
-local function suppressRoll(pawn, on)
-    local class = StaticFindObject(NO_ROLL)
-    assert(valid(class), "the game has no " .. NO_ROLL)
-    local system = pawn.AbilitySystem
-    local have = system:GetGameplayEffectCount(class, nil, false)
-    if on and have == 0 then
-        system:BP_ApplyGameplayEffectToSelf(class, 1.0, system:MakeEffectContext())
-        util.say(string.format("exhausted: rolling suppressed, effects %d, the game says CanDodge = %s",
-            system:GetGameplayEffectCount(class, nil, false), tostring(pawn:CanDodge())))
-    elseif not on and have > 0 then
-        system:RemoveActiveGameplayEffectBySourceEffect(class, nil, -1)
+-- Neither roll charges nor the game's own CanDodge stopped a roll from the button. So an exhausted roll is let
+-- start and then taken apart: no roll speed, and the animation and movement stopped as soon as it begins.
+local function stopRolls(state, pawn, moving)
+    if not state.exhausted then
+        if moving.DodgeSpeed == 0 then moving.DodgeSpeed = state.dodgeSpeed end
+        return
+    end
+    if moving.DodgeSpeed ~= 0 then
+        state.dodgeSpeed = moving.DodgeSpeed
+        moving.DodgeSpeed = 0
+    end
+    if pawn:IsDodgeRolling() then
+        pawn:StopAnimMontage(nil)
+        pawn.CharacterMovement:StopMovementImmediately()
     end
 end
 
@@ -168,7 +168,7 @@ local function step(state)
 
     local rolling = false
     try(state, "rolls", function() rolling = pawn:IsDodgeRolling() end)
-    if rolling and not state.rolling then
+    if rolling and not state.rolling and not state.exhausted then       -- a stopped roll costs nothing
         state.value, state.spent = state.value - ROLL_COST, now
     end
     state.rolling = rolling
@@ -197,7 +197,7 @@ local function step(state)
         if moving.MaxDodgeCharges ~= most then moving.MaxDodgeCharges = most end
         if moving.DodgeCharges ~= most then moving.DodgeCharges = most end
     end)
-    try(state, "no rolling", function() suppressRoll(pawn, state.exhausted) end)
+    try(state, "no rolling", function() stopRolls(state, pawn, moving) end)
     try(state, "out of breath", function() breath(true) end)
     try(state, "speed", function()
         setSpeed(state, moving, state.exhausted and TIRED_SPEED or sprinting and SPRINT_SPEED or 1)
@@ -238,7 +238,7 @@ local function stop()
             moving.DodgeCharges = state.maxCharges
         end
         sweat(state, pawn, false)
-        pcall(suppressRoll, pawn, false)
+        if moving and moving.DodgeSpeed == 0 and state.dodgeSpeed then moving.DodgeSpeed = state.dodgeSpeed end
     end
     if valid(state.widget) then state.widget:RemoveFromViewport() end
     return "stamina off"
