@@ -22,6 +22,9 @@ local TICK = 50             -- milliseconds
 -- is not fought: the effect itself is given next to no length while there is stamina.
 local BREATH = "/Script/Dungeons.Default__DodgeRechargingGameplayEffect"
 local SHORT = 0.05          -- seconds
+-- Roll charges turned out not to decide whether you can roll (nought of them still rolled). The game has an
+-- effect that by its name switches rolling off, so exhaustion wears that.
+local NO_ROLL = "/Script/Dungeons.SuppressRollModeGameplayEffect"
 local DROPS = "/Game/Effects/ParticleSystems/PlayerGenericVFX/PS_SweatDrops.PS_SweatDrops"
 local OVERLAY = "DevKitStamina"
 
@@ -91,6 +94,20 @@ local function breath(short)
     if short then how, value = 0, SHORT end            -- 0: a plain number
     if length.MagnitudeCalculationType ~= how then length.MagnitudeCalculationType = how end
     if math.abs(length.ScalableFloatMagnitude.Value - value) > 0.001 then length.ScalableFloatMagnitude.Value = value end
+end
+
+local function suppressRoll(pawn, on)
+    local class = StaticFindObject(NO_ROLL)
+    assert(valid(class), "the game has no " .. NO_ROLL)
+    local system = pawn.AbilitySystem
+    local have = system:GetGameplayEffectCount(class, nil, false)
+    if on and have == 0 then
+        system:BP_ApplyGameplayEffectToSelf(class, 1.0, system:MakeEffectContext())
+        util.say(string.format("exhausted: rolling suppressed, effects %d, the game says CanDodge = %s",
+            system:GetGameplayEffectCount(class, nil, false), tostring(pawn:CanDodge())))
+    elseif not on and have > 0 then
+        system:RemoveActiveGameplayEffectBySourceEffect(class, nil, -1)
+    end
 end
 
 -- ---- the parts ---------------------------------------------------------------
@@ -174,16 +191,14 @@ local function step(state)
     if state.value <= 0 then state.exhausted = true end
     if state.exhausted and state.value >= RECOVERED then state.exhausted = false end
 
-    -- Any stamina at all will start a roll. While there is some, charges and the most there can be are kept
-    -- equal, so the game never has a charge to win back. Exhausted, one charge is missing on purpose: that is
-    -- the game's own recharging, which refuses the roll. (A most of nought did not stop rolling.)
+    -- Charges and the most there can be are kept equal, so the game never has a charge to win back.
     try(state, "charges", function()
-        local most = state.exhausted and 1 or math.ceil(MAX / ROLL_COST)
-        local charges = state.exhausted and 0 or most
+        local most = math.ceil(MAX / ROLL_COST)
         if moving.MaxDodgeCharges ~= most then moving.MaxDodgeCharges = most end
-        if moving.DodgeCharges ~= charges then moving.DodgeCharges = charges end
+        if moving.DodgeCharges ~= most then moving.DodgeCharges = most end
     end)
-    try(state, "out of breath", function() breath(not state.exhausted) end)
+    try(state, "no rolling", function() suppressRoll(pawn, state.exhausted) end)
+    try(state, "out of breath", function() breath(true) end)
     try(state, "speed", function()
         setSpeed(state, moving, state.exhausted and TIRED_SPEED or sprinting and SPRINT_SPEED or 1)
     end)
@@ -223,6 +238,7 @@ local function stop()
             moving.DodgeCharges = state.maxCharges
         end
         sweat(state, pawn, false)
+        pcall(suppressRoll, pawn, false)
     end
     if valid(state.widget) then state.widget:RemoveFromViewport() end
     return "stamina off"
