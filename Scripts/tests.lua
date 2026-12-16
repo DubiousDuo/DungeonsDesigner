@@ -62,8 +62,8 @@ local function rollThree()
     return "now try rolling 3 times in a row. " .. rollShow()
 end
 
--- Charges given past 1 + the level of Multi-Roll are used up for good: recharging stops there. So either the
--- level is raised, or the charges are topped up again each time the game's own recharge finishes.
+-- The game only recharges below 1 + the level of Multi-Roll, so charges given past that are used up for good.
+-- Either the level is raised, or the script does the refilling: all at once, a cooldown after the last roll.
 local function multiRoll()
     local found = nil
     local pawn = util.pawn()
@@ -90,10 +90,9 @@ local function rollHold(wanted)
   return function()
     local set_, problem = attributes("MovementAttributeSet")
     if not set_ then return problem end
-    local enchantment, missing = multiRoll()
+    local _, missing = multiRoll()
     if missing then return missing end
-    local full = 1 + enchantment.Level                    -- where the game's recharge stops
-    local before = set_.DodgeCharges
+    local before, waited = wanted, 0                      -- charges last seen, seconds since a roll
     set_.MaxDodgeCharges = wanted
     set_.DodgeCharges = wanted
     local mine = {}
@@ -105,7 +104,8 @@ local function rollHold(wanted)
             if not now then return end
             if now.MaxDodgeCharges < wanted then now.MaxDodgeCharges = wanted end
             local charges = now.DodgeCharges
-            if charges > before and charges >= full and charges < wanted then     -- it has just recharged
+            if charges < before then waited = 0 else waited = waited + 0.2 end
+            if charges < wanted and waited >= now.DodgeCooldown then
                 now.DodgeCharges = wanted
                 charges = wanted
             end
@@ -113,7 +113,7 @@ local function rollHold(wanted)
         end)
         return false
     end)
-    return wanted .. " rolls, topped up after each recharge. " .. rollShow()
+    return wanted .. " rolls, refilled a cooldown after your last roll. " .. rollShow()
   end
 end
 
