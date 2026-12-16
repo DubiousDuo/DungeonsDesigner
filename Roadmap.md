@@ -31,7 +31,7 @@ So one mission has many possible layouts.
 |---|---|---|
 | A. Canvas | Put tiles side by side, snapping door to door; look at the whole thing | Low. Big layouts may draw slowly (not measured) |
 | B. Edit in place | Click any tile on the canvas and edit it there, without opening it alone | Low to medium |
-| C. Play your layout | The mission uses your tiles in your order | Works for a repeated tile; limits not known |
+| C. Play your layout | The mission uses your tiles in your order | Works: repeated and swapped tiles; the sea must be moved to match |
 
 For C, two routes:
 - **One tile per section** in the level file. Keeps each tile's own objects. Unknown whether the game then lays
@@ -57,8 +57,8 @@ different widths and removed the mission's side areas. Find out which before off
 - The mission is then raised so its lowest tile sits at about height 20 (inferred from the numbers, not proven).
   Putting the village first made it the low point, 15 below the start, so start and sea rose 9 blocks above the
   side caves.
-- So for any new order the editor must work out the heights and move `Water` to match. Test of that fix built,
-  not yet run.
+- So for any new order the editor must work out the heights and move `Water` to match. Confirmed in game (2026-12-16): sea lowered
+  by 9 blocks, the side caves were dry.
 
 ## 3. Scripting
 
