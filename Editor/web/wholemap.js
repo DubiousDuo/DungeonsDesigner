@@ -151,7 +151,7 @@ function surroundings(layout) {
         for (const [list, kind] of [[one.regions, 'region'], [one.doors, 'door']]) {
           for (const r of list) {
             const box = seenFrom(home, ...Object.values(inMap(part, r.pos, r.size)));
-            boxes.push({ ...box, kind, type: r.type, label: r.name || r.tags || (r.type === 'loot' ? 'chest spot (chance)' : r.type === 'spawn' ? 'mob spawn' : '') });
+            boxes.push({ ...box, kind, type: r.type, travel: one.travels?.[r.name], label: r.name || r.tags || (r.type === 'loot' ? 'chest spot (chance)' : r.type === 'spawn' ? 'mob spawn' : '') });
           }
         }
       }
@@ -181,7 +181,7 @@ function surroundings(layout) {
       const colour = b => b.kind === 'door' ? [0, 0.9, 1] : ({ trigger: [1, 0.6, 0.15], spawn: [1, 0.25, 0.25], loot: [1, 0.9, 0.2] })[b.type] || [1, 0.2, 0.8];
       const home = layout.tiles[self.current];
       return [
-        ...(others?.boxes || []).map(b => outline(b.pos, b.size, colour(b), b.kind, b.label)),
+        ...(others?.boxes || []).map(b => ({ ...outline(b.pos, b.size, colour(b), b.kind, b.label), travel: b.travel, other: true })),
         ...layout.tiles.map((p, n) => {
           const box = seenFrom(home, p.pos, p.size);
           return { ...outline(box.pos, box.size, n === self.current ? [0.5, 1, 0.6] : [1, 1, 1], 'section', p.id),

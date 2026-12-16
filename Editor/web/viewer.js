@@ -1814,7 +1814,8 @@ function buildOutlines() {
   for (const b of boxes) if (b.label) {
     b.span = document.createElement('span');
     b.span.textContent = b.label;
-    const to = tile.travels?.[b.label];                      // a door the game teleports you through
+    // a door the game teleports you through; another tile's, in a whole map, brings its own
+    const to = b.other ? b.travel : tile.travels?.[b.label];
     if (to) {
       b.span.textContent = `${b.label} ▸ teleport`;
       b.open = event => offerTravel(to, event);
