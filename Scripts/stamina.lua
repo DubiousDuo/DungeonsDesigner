@@ -174,11 +174,13 @@ local function step(state)
     if state.value <= 0 then state.exhausted = true end
     if state.exhausted and state.value >= RECOVERED then state.exhausted = false end
 
-    -- Any stamina at all will start a roll; none, and there are no rolls. Charges and the most there can be
-    -- are kept equal, so the game never has a charge to win back (winning one back is the out of breath).
+    -- Any stamina at all will start a roll. While there is some, charges and the most there can be are kept
+    -- equal, so the game never has a charge to win back. Exhausted, one charge is missing on purpose: that is
+    -- the game's own recharging, which refuses the roll. (A most of nought did not stop rolling.)
     try(state, "charges", function()
-        local charges = state.exhausted and 0 or math.ceil(MAX / ROLL_COST)
-        if moving.MaxDodgeCharges ~= charges then moving.MaxDodgeCharges = charges end
+        local most = state.exhausted and 1 or math.ceil(MAX / ROLL_COST)
+        local charges = state.exhausted and 0 or most
+        if moving.MaxDodgeCharges ~= most then moving.MaxDodgeCharges = most end
         if moving.DodgeCharges ~= charges then moving.DodgeCharges = charges end
     end)
     try(state, "out of breath", function() breath(not state.exhausted) end)
