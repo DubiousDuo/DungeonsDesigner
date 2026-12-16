@@ -1,0 +1,11 @@
+# the user's key and the game's own files: never in version control
+settings.json
+/Game files/
+/Builds/
+/Save backup*/
+*.pak
+*ObjectDump*
+*AES*
+
+__pycache__/
+*.tmp

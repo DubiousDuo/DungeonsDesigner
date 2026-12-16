@@ -1,0 +1,80 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Dungeons Designer: setup</title>
+<style>
+  body { background: #14151c; color: #e6e6ec; font: 15px/1.5 system-ui, sans-serif; max-width: 34rem; margin: 3rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.5rem; margin-bottom: .2rem; }
+  p, small { color: #a9abba; }
+  label { display: block; margin: 1.1rem 0 .3rem; font-weight: 600; }
+  input { width: 100%; box-sizing: border-box; padding: .5rem; background: #1f2130; color: inherit; border: 1px solid #3a3d52; border-radius: 4px; font: inherit; }
+  button { margin-top: 1.4rem; padding: .55rem 1.4rem; font: inherit; border: 0; border-radius: 4px; background: #3f8f4f; color: white; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  details { margin-top: 1.6rem; }
+  progress { width: 100%; margin-top: 1rem; }
+  #message { min-height: 1.5rem; }
+  .bad { color: #ff9a8a !important; }
+</style>
+<h1>Set up Dungeons Designer</h1>
+<p>The kit reads your own copy of Minecraft Dungeons. It unpacks the game's files once, into a folder on this PC.
+The game itself is not changed.</p>
+<form id="form">
+  <label for="game">Where the game is installed</label>
+  <input id="game" placeholder="C:\Program Files (x86)\Steam\steamapps\common\MinecraftDungeons">
+  <label for="key">Game key (AES)</label>
+  <input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="0x followed by 64 characters">
+  <small>Search the web for “Minecraft Dungeons AES key” and paste it here. It is saved on this PC only.</small>
+  <label for="into">Unpack into</label>
+  <input id="into">
+  <small>Needs about 5 GB.</small>
+  <details>
+    <summary>I already have the files unpacked</summary>
+    <label for="have">Their Content folder</label>
+    <input id="have">
+    <small>Fill this in and no key is needed.</small>
+  </details>
+  <button id="go">Start</button>
+</form>
+<progress id="bar" max="1" value="0" hidden></progress>
+<p id="message"></p>
+<script>
+const $ = id => document.getElementById(id);
+let watching = false;
+
+function show(s) {
+  $('go').disabled = s.working;
+  $('bar').hidden = !s.working;
+  if (s.total) $('bar').value = s.done / s.total;
+  $('message').className = s.problem ? 'bad' : '';
+  $('message').textContent = s.problem || (!s.working ? '' : s.total
+    ? `Unpacking: ${(s.done / 1e9).toFixed(1)} of ${(s.total / 1e9).toFixed(1)} GB`
+    : 'Reading the game’s file list…');
+  if (s.working) setTimeout(poll, 500);
+  else if (s.finished && watching) location.href = '/';
+}
+
+async function ask(path, body) {
+  const answer = await fetch(path, body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  return answer.json();
+}
+
+async function poll() {
+  try { show(await ask('/api/setup/status')); }
+  catch { $('message').textContent = 'The kit stopped answering. Is its window still open?'; }
+}
+
+$('form').onsubmit = async event => {
+  event.preventDefault();
+  watching = true;
+  $('go').disabled = true;
+  show(await ask('/api/setup', { game: $('game').value, key: $('key').value, into: $('into').value, have: $('have').value }));
+  $('key').value = '';
+};
+
+ask('/api/setup/status').then(s => {
+  $('game').value = s.game;
+  $('into').value = s.into;
+  if (s.hasKey) $('key').placeholder = 'Saved. Leave empty to use it again.';
+  watching = s.working;
+  show(s);
+});
+</script>

@@ -1,0 +1,276 @@
+local UEHelpers = require("UEHelpers")
+
+local CustomSlots = {
+    Helmet = { BackendSlot = nil, Widget = nil, EquippedInvItem = nil },
+    Boots  = { BackendSlot = nil, Widget = nil, EquippedInvItem = nil }
+}
+
+local function GetPlayerComponents()
+    local PC = UEHelpers.GetPlayerController()
+    if not PC or not PC:IsValid() then return nil, nil end
+
+    local Pawn = PC.Pawn
+    local EquipComp = (Pawn and Pawn:IsValid()) and Pawn:GetComponentByClass(StaticFindObject("/Script/Dungeons.EquipmentComponent")) or nil
+    if not EquipComp or not EquipComp:IsValid() then
+        EquipComp = FindFirstOf("EquipmentComponent")
+    end
+
+    local StashComp = FindFirstOf("ItemStashComponent")
+    return EquipComp, StashComp
+end
+
+local function IsCustomGenericSlot(GSlot)
+    if not GSlot or not GSlot:IsValid() then return false end
+    local Addr = GSlot:GetAddress()
+    for _, KeyName in ipairs({"Helmet", "Boots"}) do
+        local W = CustomSlots[KeyName].Widget
+        if W and W:IsValid() and W.UMG_InventoryGenericSlot and W.UMG_InventoryGenericSlot:IsValid() then
+            if W.UMG_InventoryGenericSlot:GetAddress() == Addr then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+local function SetBagItemLocked(TargetInvItem, bLocked)
+    if not TargetInvItem or not TargetInvItem:IsValid() then return end
+
+    local AllGenericSlots = FindAllOf("UMG_InventoryGenericSlot_C")
+    if AllGenericSlots then
+        for _, GSlot in ipairs(AllGenericSlots) do
+            if GSlot and GSlot:IsValid() and not IsCustomGenericSlot(GSlot) then
+                if GSlot.InventoryItem and GSlot.InventoryItem:IsValid() then
+                    if GSlot.InventoryItem:GetAddress() == TargetInvItem:GetAddress() then
+                        GSlot:SetLocked(bLocked)
+                    end
+                end
+            end
+        end
+    end
+end
+
+local function EnsureBackendSlot(EquipComp, KeyName)
+    local Entry = CustomSlots[KeyName]
+    if Entry.BackendSlot and Entry.BackendSlot:IsValid() then
+        return Entry.BackendSlot
+    end
+
+    local ItemSlotClass = StaticFindObject("/Script/Dungeons.ItemSlot")
+    local NewSlot = StaticConstructObject(ItemSlotClass, EquipComp, FName(0, 0))
+    if NewSlot and NewSlot:IsValid() then
+        NewSlot.SlotTypeId = 16
+        NewSlot.EquipmentSlotId = 6
+        Entry.BackendSlot = NewSlot
+        return NewSlot
+    end
+    return nil
+end
+
+local function RefreshWidgetVisuals(KeyName)
+    local Entry = CustomSlots[KeyName]
+    if not Entry.Widget or not Entry.Widget:IsValid() then return end
+
+    local GenericSlot = Entry.Widget.UMG_InventoryGenericSlot
+    if not GenericSlot or not GenericSlot:IsValid() then return end
+
+    GenericSlot:SetCanDrag(true)
+
+    if Entry.EquippedInvItem and Entry.EquippedInvItem:IsValid() then
+        GenericSlot:SetInventoryItem(Entry.EquippedInvItem)
+        GenericSlot:SetLocked(false)
+        if Entry.Widget.Plus and Entry.Widget.Plus:IsValid() then
+            Entry.Widget.Plus:SetVisibility(1)
+        end
+    else
+        GenericSlot:SetInventoryItem(nil)
+        GenericSlot:SetNoItem()
+        GenericSlot:SetLocked(false)
+        if Entry.Widget.Plus and Entry.Widget.Plus:IsValid() then
+            Entry.Widget.Plus:SetVisibility(0)
+        end
+    end
+end
+
+local function EquipIntoCustomSlot(KeyName, InvItem)
+    local EquipComp = GetPlayerComponents()
+    if not EquipComp then return end
+
+    local Entry = CustomSlots[KeyName]
+
+    if Entry.EquippedInvItem and Entry.EquippedInvItem:IsValid() then
+        SetBagItemLocked(Entry.EquippedInvItem, false)
+    end
+
+    local BackendSlot = EnsureBackendSlot(EquipComp, KeyName)
+    if BackendSlot then
+        BackendSlot:Clear()
+        if InvItem and InvItem:IsValid() then
+            BackendSlot:EquipItem(InvItem.Item, 1, 0)
+        end
+        EquipComp:OnEquippableItemSlotUpdated(BackendSlot)
+    end
+
+    Entry.EquippedInvItem = (InvItem and InvItem:IsValid()) and InvItem or nil
+    RefreshWidgetVisuals(KeyName)
+
+    if Entry.EquippedInvItem then
+        SetBagItemLocked(Entry.EquippedInvItem, true)
+    end
+end
+
+local WasRightDown = false
+local DraggedArmorItem = nil
+
+LoopAsync(50, function()
+    local HUD = FindFirstOf("UMG_InventoryHUD_C")
+    if not HUD or not HUD:IsValid() or not HUD:IsVisible() then
+        DraggedArmorItem = nil
+        WasRightDown = false
+        return false
+    end
+
+    local PC = UEHelpers.GetPlayerController()
+    if not PC or not PC:IsValid() then return false end
+
+    local DraggedW = HUD.DraggedWidget
+    if DraggedW and DraggedW:IsValid() then
+        local Item = DraggedW.InventoryItem
+        if Item and Item:IsValid() and Item:GetTag() == 12 then
+            DraggedArmorItem = Item
+        end
+    elseif DraggedArmorItem then
+        for _, KeyName in ipairs({"Helmet", "Boots"}) do
+            local W = CustomSlots[KeyName].Widget
+            if W and W:IsValid() and W.UMG_InventoryGenericSlot and W.UMG_InventoryGenericSlot.Hovered then
+                EquipIntoCustomSlot(KeyName, DraggedArmorItem)
+                print("[TripleArmor] Drag-equipped into " .. KeyName)
+                break
+            end
+        end
+        DraggedArmorItem = nil
+    end
+
+    local RightDown = PC:IsInputKeyDown({ KeyName = FName("RightMouseButton") })
+    if RightDown and not WasRightDown then
+        local Handled = false
+        for _, KeyName in ipairs({"Helmet", "Boots"}) do
+            local Entry = CustomSlots[KeyName]
+            if Entry.Widget and Entry.Widget:IsValid() and Entry.Widget.UMG_InventoryGenericSlot.Hovered then
+                if Entry.EquippedInvItem then
+                    EquipIntoCustomSlot(KeyName, nil)
+                    print("[TripleArmor] Right-click unequipped " .. KeyName)
+                    Handled = true
+                end
+                break
+            end
+        end
+
+        if not Handled and HUD.ArmorSlotWidget and HUD.ArmorSlotWidget:IsValid() then
+            local MainArmorGSlot = HUD.ArmorSlotWidget.UMG_InventoryGenericSlot
+            if MainArmorGSlot and MainArmorGSlot.InventoryItem and MainArmorGSlot.InventoryItem:IsValid() then
+                local AllGSlots = FindAllOf("UMG_InventoryGenericSlot_C")
+                if AllGSlots then
+                    for _, GSlot in ipairs(AllGSlots) do
+                        if GSlot and GSlot:IsValid() and not IsCustomGenericSlot(GSlot) and GSlot.Hovered then
+                            local HoveredItem = GSlot.InventoryItem
+                            if HoveredItem and HoveredItem:IsValid() and HoveredItem:GetTag() == 12 and not GSlot.locked then
+                                if not CustomSlots.Helmet.EquippedInvItem then
+                                    EquipIntoCustomSlot("Helmet", HoveredItem)
+                                    print("[TripleArmor] Right-click equipped into Helmet")
+                                elseif not CustomSlots.Boots.EquippedInvItem then
+                                    EquipIntoCustomSlot("Boots", HoveredItem)
+                                    print("[TripleArmor] Right-click equipped into Boots")
+                                end
+                                break
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    WasRightDown = RightDown
+
+    return false
+end)
+
+RegisterKeyBind(Key.F8, function()
+    local _, StashComp = GetPlayerComponents()
+    if not StashComp then return end
+
+    EquipIntoCustomSlot("Helmet", nil)
+    EquipIntoCustomSlot("Boots", nil)
+
+    local Found = {}
+    StashComp.InventorySlots:ForEach(function(Index, InvSlotElem)
+        local InvSlot = InvSlotElem:get()
+        if InvSlot and InvSlot:IsValid() and InvSlot.Item and InvSlot.Item:IsValid() then
+            local InvItem = InvSlot.Item
+            if InvItem:GetTag() == 12 and #Found < 2 then
+                table.insert(Found, InvItem)
+            end
+        end
+    end)
+
+    if Found[1] then EquipIntoCustomSlot("Helmet", Found[1]) end
+    if Found[2] then EquipIntoCustomSlot("Boots", Found[2]) end
+end)
+
+RegisterKeyBind(Key.F9, function()
+    EquipIntoCustomSlot("Helmet", nil)
+    EquipIntoCustomSlot("Boots", nil)
+    print("[TripleArmor] Unequipped Helmet and Boots.")
+end)
+
+RegisterKeyBind(Key.F12, function()
+    local HUD = FindFirstOf("UMG_InventoryHUD_C")
+    if not HUD or not HUD:IsValid() then
+        print("[TripleArmor] Open the inventory screen first!")
+        return
+    end
+
+    local ArmorW = HUD.ArmorSlotWidget
+    if not ArmorW or not ArmorW:IsValid() then return end
+
+    local HBox = ArmorW:GetParent()
+    local SlotClass = ArmorW:GetClass()
+    local PC = UEHelpers.GetPlayerController()
+    local WidgetLib = StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary")
+
+    local ChildCount = HBox:GetChildrenCount()
+    if ChildCount >= 7 then
+        CustomSlots.Helmet.Widget = HBox:GetChildAt(ChildCount - 2)
+        CustomSlots.Boots.Widget  = HBox:GetChildAt(ChildCount - 1)
+        RefreshWidgetVisuals("Helmet")
+        RefreshWidgetVisuals("Boots")
+        print("[TripleArmor] Re-linked existing Helmet & Boots UI widgets.")
+        return
+    end
+
+    for _, KeyName in ipairs({"Helmet", "Boots"}) do
+        local Entry = CustomSlots[KeyName]
+        local NewWidget = WidgetLib:Create(HUD, SlotClass, PC)
+        if NewWidget and NewWidget:IsValid() then
+            NewWidget.SlotType = 16
+            local HBoxSlot = HBox:AddChildToHorizontalBox(NewWidget)
+
+            local BaseHSlot = ArmorW.Slot
+            if HBoxSlot and HBoxSlot:IsValid() and BaseHSlot and BaseHSlot:IsValid() then
+                HBoxSlot:SetPadding(BaseHSlot.Padding)
+                HBoxSlot:SetHorizontalAlignment(BaseHSlot.HorizontalAlignment)
+                HBoxSlot:SetVerticalAlignment(BaseHSlot.VerticalAlignment)
+            end
+
+            Entry.Widget = NewWidget
+            RefreshWidgetVisuals(KeyName)
+        end
+    end
+	
+    if CustomSlots.Helmet.EquippedInvItem then SetBagItemLocked(CustomSlots.Helmet.EquippedInvItem, true) end
+	
+    if CustomSlots.Boots.EquippedInvItem then SetBagItemLocked(CustomSlots.Boots.EquippedInvItem, true) end
+	
+    print("[TripleArmor] Spawned Helmet & Boots UI widgets.")
+	
+end)
