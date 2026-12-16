@@ -201,7 +201,8 @@ local WHITE_TRIM = 4        -- off the top, in the icon's own units (it is 55 ta
 -- The filled layer is cut a little past where the sum says, so its edge meets the white line. The gap widens as
 -- the bar empties, so there is a fixed part and a part that grows. Colour showing above the line: raise these.
 local BLUE_DROP = 3         -- at any level
-local BLUE_GROW = 14        -- more, in proportion to how empty it is (the icon is drawn taller than its picture)
+local BLUE_GROW = 3         -- more, in proportion to how empty it is (it vanished at 20 with 14 here)
+local LINE_SPAN = 0.9       -- how far the white line travels; at 1 it ran on past the bottom of the art
 local GHOST = "DevKitBehind"
 local ghostSaid, heightSaid = false, false
 
@@ -314,7 +315,7 @@ local function fill(button, lite, share, off)
     done = math.min(done, 0.999)                            -- at 1 the cooldown is over and the line goes
     material:SetScalarParameterValue(FName("CooldownDuration"), LENGTH)
     material:SetScalarParameterValue(FName("CooldownReduction"), 0.0)
-    material:SetScalarParameterValue(FName("CooldownStart"), now - done * LENGTH)
+    material:SetScalarParameterValue(FName("CooldownStart"), now - done * LINE_SPAN * LENGTH)
     material:SetScalarParameterValue(FName("UseGreyIcon"), 0.0)     -- blue: the grey is the copy behind
 end
 
