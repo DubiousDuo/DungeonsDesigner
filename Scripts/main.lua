@@ -7,6 +7,7 @@ local weapons = require("weapons")
 local emeralds = require("emeralds")
 local tests = require("tests")
 local stamina = require("stamina")
+local controls = require("controls")
 require("jump")                        -- Z jumps
 
 menu.setRoot({ title = "DevKit", items = {
@@ -15,6 +16,8 @@ menu.setRoot({ title = "DevKit", items = {
     { label = "Emeralds", page = emeralds.page },
     { label = "Tests", page = tests.page },
     { label = "Stamina: on / off", action = stamina.toggle },
+    { label = "WASD: on / off", action = controls.toggleMove },
+    { label = "Click stands still: on / off", action = controls.toggleStand },
 } })
 
 local function key(name, work)
