@@ -198,7 +198,10 @@ local CLOCK = "/Game/UI/Materials/HotBar2/SlotBig/GameTime.GameTime"
 -- was with its top missing. The grey copy has a panel of its own, told to clip to its own edges only, so the
 -- cut does not take it too. Both lose their top few pixels, where the sweep leaves its white line.
 local WHITE_TRIM = 4        -- off the top, in the icon's own units (it is 55 tall)
-local BLUE_DROP = 3         -- extra cut so the blue's edge meets the white line; raise it if blue shows above
+-- The filled layer is cut a little past where the sum says, so its edge meets the white line. The gap widens as
+-- the bar empties, so there is a fixed part and a part that grows. Colour showing above the line: raise these.
+local BLUE_DROP = 3         -- at any level
+local BLUE_GROW = 4         -- more, in proportion to how empty it is
 local GHOST = "DevKitBehind"
 local ghostSaid, heightSaid = false, false
 
@@ -258,7 +261,7 @@ local function cut(sweep, gone, now)
         end
         trim = WHITE_TRIM
         down = trim + gone * (height - trim)
-        if gone > 0 then down = math.min(height, down + BLUE_DROP) end
+        if gone > 0 then down = math.min(height, down + BLUE_DROP + BLUE_GROW * gone) end
     end
     panel:SetClipping(down > 0 and 1 or 0)              -- 1: clip to bounds, 0: as usual
     panel:SetRenderTranslation({ X = 0, Y = down })
