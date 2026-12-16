@@ -293,7 +293,11 @@ local function start()
         if not state.busy and os.clock() - (state.ticked or 0) > 0.25 then
             state.busy = true                       -- never queue a second step behind a slow one
             util.onGame(function()
-                if run == state then try(state, "step", function() step(state) end) end
+                -- paused, the character does not tick either: that is not a reason to step in
+                local pawn = util.pawn()
+                local paused = pawn
+                    and StaticFindObject("/Script/Engine.Default__GameplayStatics"):IsGamePaused(pawn)
+                if run == state and not paused then try(state, "step", function() step(state) end) end
                 state.busy = false
             end)
         end
