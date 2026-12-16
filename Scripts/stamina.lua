@@ -142,7 +142,7 @@ local function step(state)
     if not moving then return end
     if state.pawn ~= pawn:GetFullName() then        -- a new level: start fresh
         state.pawn, state.written, state.drops, state.rolling = pawn:GetFullName(), nil, nil, false
-        state.maxCharges = moving.MaxDodgeCharges
+        state.maxCharges = math.max(1, moving.MaxDodgeCharges)     -- never put back a nought of our own
     end
 
     local now = os.clock()
@@ -174,11 +174,11 @@ local function step(state)
     if state.value <= 0 then state.exhausted = true end
     if state.exhausted and state.value >= RECOVERED then state.exhausted = false end
 
-    -- as many rolls as the stamina left will start
+    -- Any stamina at all will start a roll; none, and there are no rolls. Charges and the most there can be
+    -- are kept equal, so the game never has a charge to win back (winning one back is the out of breath).
     try(state, "charges", function()
-        local charges = state.exhausted and 0 or math.ceil(state.value / ROLL_COST)
-        local most = math.ceil(MAX / ROLL_COST)
-        if moving.MaxDodgeCharges ~= most then moving.MaxDodgeCharges = most end
+        local charges = state.exhausted and 0 or math.ceil(MAX / ROLL_COST)
+        if moving.MaxDodgeCharges ~= charges then moving.MaxDodgeCharges = charges end
         if moving.DodgeCharges ~= charges then moving.DodgeCharges = charges end
     end)
     try(state, "out of breath", function() breath(not state.exhausted) end)
