@@ -15,10 +15,24 @@ function util.onGame(work)
     end)
 end
 
+-- Your player controller. UEHelpers searches every object in the game for it each time it is asked, which is
+-- too slow to repeat many times a second, so it is kept for as long as it still has a character.
+local kept = nil
+
+function util.controller()
+    if kept and kept:IsValid() then
+        local pawn = kept.Pawn
+        if pawn and pawn:IsValid() then return kept end
+    end
+    kept = UEHelpers.GetPlayerController()
+    if not kept or not kept:IsValid() then return nil end
+    return kept
+end
+
 -- The character you are controlling, or nil.
 function util.pawn()
-    local controller = UEHelpers.GetPlayerController()
-    if not controller or not controller:IsValid() then return nil end
+    local controller = util.controller()
+    if not controller then return nil end
     local pawn = controller.Pawn
     if not pawn or not pawn:IsValid() then return nil end
     return pawn

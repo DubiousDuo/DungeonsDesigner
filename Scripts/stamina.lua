@@ -131,8 +131,8 @@ end
 
 -- ---- the parts ---------------------------------------------------------------
 local function sprintHeld()
-    local controller = UEHelpers.GetPlayerController()
-    if not valid(controller) then return false end
+    local controller = util.controller()
+    if not controller then return false end
     for _, name in ipairs(SPRINT_KEYS) do
         if controller:IsInputKeyDown({ KeyName = FName(name) }) then return true end
     end
@@ -235,7 +235,15 @@ local function start()
         if not state.busy then                      -- never queue a second step behind a slow one
             state.busy = true
             util.onGame(function()
-                if run == state then try(state, "step", function() step(state) end) end
+                if run == state then
+                    local before = os.clock()
+                    try(state, "step", function() step(state) end)
+                    local took = (os.clock() - before) * 1000
+                    if took > 15 and os.clock() - (state.warned or 0) > 5 then    -- not more than every 5 s
+                        state.warned = os.clock()
+                        util.say(string.format("stamina: one look took %.0f ms", took))
+                    end
+                end
                 state.busy = false
             end)
         end
