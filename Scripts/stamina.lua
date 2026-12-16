@@ -218,6 +218,30 @@ local buttonHooked = false
 local LENGTH = 100000.0
 local CLOCK = "/Game/UI/Materials/HotBar2/SlotBig/GameTime.GameTime"
 
+-- The material only splits the icon in two in its grey mode, so the blue icon is cut off here: the panel
+-- holding it clips to its own edges and is moved down, and the picture inside is moved up by as much, which
+-- leaves the picture where it was with its top missing. The dark shape behind then shows through.
+local heightSaid = false
+
+local function cut(sweep, gone)
+    local panel, icon = sweep.WidgetTree.RootWidget, sweep.Icon
+    if not (valid(panel) and valid(icon)) then return end
+    local height = 0
+    pcall(function()
+        height = StaticFindObject("/Script/UMG.Default__SlateBlueprintLibrary"):GetLocalSize(sweep:GetCachedGeometry()).Y
+    end)
+    local measured = height > 1
+    if not measured then height = icon.Brush.ImageSize.Y end
+    if not heightSaid and gone > 0 then
+        heightSaid = true
+        util.say(string.format("stamina: roll icon height %.1f (%s)", height, measured and "measured" or "from its picture"))
+    end
+    local down = gone * height
+    panel:SetClipping(down > 0 and 1 or 0)              -- 1: clip to bounds, 0: as usual
+    panel:SetRenderTranslation({ X = 0, Y = down })
+    icon:SetRenderTranslation({ X = 0, Y = -down })
+end
+
 local function fill(button, lite, share, grey)
     if lite then
         button:SetCooldownFractionLite(FILL_REVERSED and 1 - share or share)
@@ -225,6 +249,7 @@ local function fill(button, lite, share, grey)
     end
     local sweep = button.UMG_HotbarIconBasedCooldown
     if not valid(sweep) then return end
+    cut(sweep, grey and 0 or 1 - share)                 -- exhausted, the grey icon shows the level by itself
     local material, collection = sweep.IconDynamicMaterial, lookup(CLOCK)
     if not valid(material) or not collection then return end
     local now = StaticFindObject("/Script/Engine.Default__KismetMaterialLibrary")
