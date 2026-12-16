@@ -374,6 +374,19 @@ class Game:
                 best, score = (path.stem, doc), points
         return best
 
+    def levels_using(self, group):
+        """Every level file that uses this group of tiles, the one named for it and the plain ones first."""
+        found = []
+        for path in sorted((self.lovika / "levels").glob("*.json"),
+                           key=lambda p: (p.stem.lower() != group.lower(), p.stem.lower().startswith("hm_"), p.stem.lower())):
+            try:
+                doc = self.read(path)
+                if group.lower() in {g.lower().removesuffix("/objectgroup") for g in doc.get("object-groups", [])}:
+                    found.append(doc)
+            except Exception:
+                continue        # already reported by find_group_packs
+        return found
+
     def prefabs(self, group, tile_id, tile):
         """For each marked prop area, the pieces the level may put there, locked version first."""
         found = self.level_for(group, tile_id)
@@ -935,8 +948,7 @@ class Game:
                 problems.append(f"{key}: {type(e).__name__}: {e}")
         travels = {}
         try:
-            if found := self.level_for(group, tile_id):
-                travels = travel.destinations(self, found[1], tile_id)
+            travels = travel.destinations(self, self.levels_using(group), tile_id)
         except Exception as e:                   # the tile itself is still worth showing
             problems.append(f"travel doors: {type(e).__name__}: {e}")
         labels = []

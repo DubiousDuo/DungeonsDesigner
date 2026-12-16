@@ -1842,7 +1842,9 @@ function stackLabels(named) {
 // "Teleport to ...?" under a clicked travel door's name, one button for each place it may lead.
 function offerTravel(places, event) {
   const box = $('travel');
-  box.replaceChildren(...places.map(place => {
+  if (!places.length) {
+    box.replaceChildren(Object.assign(document.createElement('span'), { textContent: 'The level files don’t say where this one leads.' }));
+  } else box.replaceChildren(...places.map(place => {
     const button = document.createElement('button');
     button.textContent = `Teleport to ${place.where === 'back' ? 'where you came from' : place.where}: ${place.tile}?`;
     button.onclick = () => travelTo(place);
