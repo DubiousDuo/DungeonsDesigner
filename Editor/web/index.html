@@ -27,6 +27,11 @@
   #hudInfo { position: absolute; left: 8px; top: 8px; background: #15161cbb; border-radius: 4px; padding: 3px 8px; }
   #toast { position: absolute; left: 50%; bottom: 72px; transform: translateX(-50%); text-shadow: 0 0 3px #000, 0 0 3px #000; white-space: nowrap; pointer-events: none; }
   #hotbar { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); }
+  #gameHud { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); width: min(100%, 99vh); height: auto; pointer-events: none; }
+  #hero { position: absolute; left: 50%; top: 50%; width: 2.4vh; height: 7vh; transform: translate(-50%, -72%); border: 2px solid #fffc; border-radius: 1.2vh; background: #fff4; box-shadow: 0 0 4px #000; pointer-events: none; }
+  body.gameview #cross, body.gameview #hotbar { display: none; }
+  body.gameview #toast { bottom: 16vh; }
+  #hero[hidden], #gameHud[hidden] { display: none; }
   .bar { display: flex; gap: 3px; justify-content: center; }
   .bar button { position: relative; width: 46px; height: 46px; padding: 4px; background: #15161ccc; border: 2px solid #555a6b; border-radius: 4px; cursor: pointer; }
   .bar button.on { border-color: #fff; background: #3a3f52cc; }
@@ -140,6 +145,8 @@
     <div id="toast"></div>
     <div id="resumeHint" hidden>Click or move to go on building · Esc for the menu</div>
     <div id="hotbar" class="bar"></div>
+    <div id="hero" hidden></div>
+    <canvas id="gameHud" width="2228" height="328" hidden></canvas>
   </div>
   <div id="inventory" class="sheet" hidden>
     <h3>Blocks</h3>
@@ -177,7 +184,7 @@
   <div id="info"></div>
   <div id="tools">
     <button id="openSettings" class="wide">Settings</button>
-    <button id="game">In-game angle</button> <button id="top">Top down</button>
+    <button id="game" title="Walk about as the game shows it">In-game view</button> <button id="top">Top down</button>
     <button id="editMode" class="wide" aria-pressed="false">Prefab mode</button>
     <button id="buildMode" class="wide">Build mode</button>
     <button id="resetPlace" class="wide" title="Put this location back as the game has it">Reset this location</button>
@@ -260,7 +267,7 @@
 <script src="grade.js"></script>
 <script src="post.js"></script>
 <script src="viewer.js"></script>
-<script src="blocks.js"></script>
+<script src="blocks.js"></script><script src="ingame.js"></script>
 <script src="select.js"></script>
 <script src="missions.js"></script>
 <script src="wholemap.js"></script>

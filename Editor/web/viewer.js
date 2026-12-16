@@ -2998,7 +2998,6 @@ function step(now) {
 }
 requestAnimationFrame(step);
 for (const name of ['blender', 'game']) $(`mode-${name}`).onclick = () => setMode(name);
-$('game').onclick = () => { Object.assign(camera, { yaw: Math.PI * 5 / 4, pitch: 0.95, distance: 60 }); dirty = true; };
 $('top').onclick = () => { Object.assign(camera, { yaw: 0, pitch: 1.5607 }); dirty = true; };
 $('showMobs').onchange = () => { if (tile) buildModels(); };
 for (const id of ['showRegions', 'showDoors', 'showLabels', 'showEffects', 'animate', 'lit', 'postEffects']) $(id).onchange = () => { dirty = true; };

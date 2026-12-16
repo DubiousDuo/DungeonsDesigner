@@ -30,6 +30,10 @@ Your changes are saved in `Projects\mod.json`. The game's own files are never ch
 Pick a mission in **Whole map of a mission** above the list to see its tiles joined. Click a tile's name in the view
 to edit it there, or pick it from the list to see it by itself. Where the game picks tiles at random, one layout that fits is shown. Side areas are not in it.
 
+## In-game view
+**In-game view** shows the map from the game's camera, with its bar along the bottom. Walk with the movement
+keys. Left click breaks the block under the cursor, right click places one, E picks blocks, B leaves.
+
 ## Undo
 - **Undo** / **Put back**: reverse changes in the editor.
 - **Put this location back as the game has it**: reset the open map.

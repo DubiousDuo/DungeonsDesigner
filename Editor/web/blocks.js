@@ -37,7 +37,11 @@ function toast(text, warning = false) {
 }
 
 // ---- going in and out ----------------------------------------------------
-function enterBuild() {
+// The second way of building: from the game's own camera, walking with a free mouse (ingame.js).
+let gameView = false, mouseAt = [0, 0];
+const GAME_CAMERA = { yaw: Math.PI * 5 / 4, pitch: 0.95, distance: 35, fov: 40 };
+
+function enterBuild(asGame = false) {
   if (building || !tile || loading) return;
   if (editing) $('editMode').click();
   stopLooking();
@@ -49,6 +53,7 @@ function enterBuild() {
   // stand where the middle of the view was looking; with nothing there, hang in the air where the eye is
   const hit = pick(canvas.clientWidth / 2, canvas.clientHeight / 2), { eye } = basis();
   building = true;
+  gameView = asGame;
   owed = 0;
   const start = [eye[0], eye[1] - EYES, eye[2]];
   player = { pos: start, was: start.slice(), vel: [0, 0, 0], flying: true, grounded: false, sprinting: false, safe: null,
@@ -62,6 +67,20 @@ function enterBuild() {
   FOV = prefs.fov * Math.PI / 180;
   NEAR = 0.1;
   camera.distance = 1;
+  if (gameView) {
+    if (!hit) {                                          // nothing in the middle of the view: the player's start
+      const at = tile.regions.find(r => r.name === 'playerstart');
+      const pos = at ? at.pos.map((v, i) => v + (i === 1 ? 0 : at.size[i] / 2)) : [tile.size[0] / 2, tile.size[1], tile.size[2] / 2];
+      while (pos[1] < tile.size[1] && blocked(pos)) pos[1]++;
+      Object.assign(player, { pos, was: pos.slice(), flying: false });
+    }
+    Object.assign(camera, { yaw: GAME_CAMERA.yaw, pitch: GAME_CAMERA.pitch, distance: GAME_CAMERA.distance });
+    FOV = GAME_CAMERA.fov * Math.PI / 180;
+    NEAR = 0.5;
+    showGameHud();
+  }
+  document.body.classList.toggle('gameview', gameView);
+  $('gameHud').hidden = $('hero').hidden = !gameView;
   held.clear();
   document.body.classList.add('building');
   $('hud').hidden = false;
@@ -75,7 +94,8 @@ function enterBuild() {
 
 function leaveBuild() {
   if (!building) return;
-  building = false;
+  building = gameView = false;
+  document.body.classList.remove('gameview');
   stopPasting();
   heldButton = null;
   held.clear();
@@ -97,6 +117,7 @@ function leaveBuild() {
 // key. In full screen it can be told to hand Esc to the page instead, and then Esc works as it does in the game.
 function lockMouse() {
   $('pause').hidden = $('inventory').hidden = true;
+  if (gameView) return void ($('resumeHint').hidden = true);     // the cursor stays free
   $('resumeHint').hidden = locked();
   canvas.requestPointerLock()?.catch?.(() => {});
   fillScreen();
@@ -210,9 +231,10 @@ function moveAcross(axis, far, sneaking) {
   const before = player.pos.slice();
   let stopped = slideAlong(axis, far);
   if (stopped && player.grounded && !player.flying) {
+    const rise = gameView ? 1.05 : 0.6;                        // the game takes a whole block in its stride
     const short = player.pos.slice();
-    player.pos = [before[0], before[1] + 0.6, before[2]];
-    if (!blocked(player.pos) && !slideAlong(axis, far)) { slideAlong(1, -0.6); stopped = false; }
+    player.pos = [before[0], before[1] + rise, before[2]];
+    if (!blocked(player.pos) && !slideAlong(axis, far)) { slideAlong(1, -rise); stopped = false; }
     else player.pos = short;
   }
   if (sneaking && player.grounded && !player.flying && !supported()) { player.pos = before; return true; }
@@ -310,8 +332,13 @@ function tick() {
 function placeCamera() {
   const t = Math.min(1, owed / TICK), mix = (a, b) => a + (b - a) * t;
   const eye = player.was.map((v, i) => mix(v, player.pos[i]));
-  eye[1] += player.eye;
+  eye[1] += gameView ? 1 : player.eye;
   const { back, right } = basis();
+  if (gameView) {                                            // the camera is held off, looking at the player
+    camera.target = eye;
+    dirty = true;
+    return;
+  }
   if (prefs.bob) {
     const stride = mix(...player.walked) * Math.PI, size = mix(...player.bob), sway = Math.sin(stride) * size * 0.5;
     eye[0] += right[0] * sway;
@@ -332,13 +359,15 @@ function buildStep(seconds) {
     const running = (player.sprinting || held.has(binds.sprint)) && Math.hypot(player.vel[0], player.vel[2]) > 0.02;
     const wide = prefs.kick ? 1 + (running ? 0.12 : 0) + (player.flying ? 0.05 : 0) : 1;
     player.widen += (wide - player.widen) * Math.min(1, seconds * 9);
-    FOV = prefs.fov * player.widen * Math.PI / 180;
+    FOV = gameView ? GAME_CAMERA.fov * Math.PI / 180 : prefs.fov * player.widen * Math.PI / 180;
   }
   placeCamera();
   aim3d();
   if (heldButton !== null && !inMenu() && performance.now() - lastUse >= REPEAT_MS) use(heldButton);
   const info = hotbar[slot];
-  $('hudInfo').textContent = `${player.flying ? 'Flying' : 'Walking'} · speed ${SPEEDS[prefs.speed]}× · ${info ? niceName(info) : 'empty hand'}`;
+  $('hudInfo').textContent = gameView
+    ? `In-game view · walk as usual · left click breaks, right click places · E: blocks · B: leave · ${info ? niceName(info) : 'empty hand'}`
+    : `${player.flying ? 'Flying' : 'Walking'} · speed ${SPEEDS[prefs.speed]}× · ${info ? niceName(info) : 'empty hand'}`;
 }
 
 // ---- the blocks there are, and the ones in hand ----------------------------
@@ -562,7 +591,9 @@ function partsOf(info, cell, data) {
 // ---- using the mouse -------------------------------------------------------
 function lookedAt() {
   const info = hotbar[slot], bucket = !info || info.shape === 'liquid';
-  return pick(canvas.clientWidth / 2, canvas.clientHeight / 2, prefs.reach, bucket ? null : i => infoOf(i)?.shape === 'liquid');
+  const skip = bucket ? null : i => infoOf(i)?.shape === 'liquid';
+  if (gameView) return pick(...mouseAt, Infinity, skip);          // whatever is under the cursor
+  return pick(canvas.clientWidth / 2, canvas.clientHeight / 2, prefs.reach, skip);
 }
 
 function setCursor(hit) {
@@ -1075,6 +1106,7 @@ addEventListener('keydown', e => {
 }, true);
 
 addEventListener('mousemove', e => {
+  if (gameView && e.target === canvas) mouseAt = [e.offsetX, e.offsetY];
   if (!building || !locked() || Math.abs(e.movementX) > 300 || Math.abs(e.movementY) > 300) return;
   const turn = 0.0007 * prefs.sens;
   camera.yaw -= e.movementX * turn;
@@ -1089,7 +1121,8 @@ addEventListener('mousedown', e => {
   if (!building || e.target !== canvas) return;
   e.preventDefault();
   e.stopPropagation();
-  if (!locked()) return lockMouse();
+  if (!gameView && !locked()) return lockMouse();
+  if (gameView && !inMenu()) mouseAt = [e.offsetX, e.offsetY];
   if (e.button > 2) return;
   if (selectionClick(e.button)) return;                          // a paste in hand takes the click
   if (e.button !== 1) heldButton = e.button;                     // held down, it goes on
@@ -1114,6 +1147,7 @@ document.addEventListener('pointerlockchange', () => {
 
 // ---- buttons and sliders ---------------------------------------------------
 $('buildMode').onclick = () => { $('buildMode').blur(); enterBuild(); };
+$('game').onclick = () => { $('game').blur(); enterBuild(true); };
 $('resume').onclick = () => { $('resume').blur(); lockMouse(); };
 $('leave').onclick = () => { $('leave').blur(); leaveBuild(); };
 $('pauseKeys').onclick = () => $('keybinds').onclick();

@@ -231,8 +231,9 @@ def texture_png(pkg):
     return found and png(*found)
 
 
-def texture_pixels(pkg):
-    """(width, height, RGBA bytes) of the largest mip up to 512 pixels wide of a cooked Texture2D."""
+def texture_pixels(pkg, as_is=False):
+    """(width, height, RGBA bytes) of the largest mip up to 512 pixels wide of a cooked Texture2D.
+    "as_is" keeps the alpha, for pictures drawn flat on the screen."""
     export = next((e for e in pkg.exports if pkg.ref_name(e["class"]) == "Texture2D"), None)
     if not export:
         return None
@@ -265,7 +266,7 @@ def texture_pixels(pkg):
     pixels = decode(kind, raw, width, height)
     # Alpha is often something other than see-through-ness; keep it only when it looks like a cut-out.
     alpha = pixels[3::4]
-    if sum(1 for a in alpha if 16 < a < 240) > len(alpha) // 20:
+    if not as_is and sum(1 for a in alpha if 16 < a < 240) > len(alpha) // 20:
         pixels[3::4] = b"\xff" * len(alpha)
     return width, height, pixels
 

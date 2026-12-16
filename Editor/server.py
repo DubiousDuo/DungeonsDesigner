@@ -45,6 +45,7 @@ import missions  # noqa: E402
 import mobmodels  # noqa: E402
 import myprefabs
 import placed  # noqa: E402
+import hud  # noqa: E402
 import props  # noqa: E402
 import lighting
 import models  # noqa: E402
@@ -1034,7 +1035,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(self.first_run.status())
             if url.path in ("/", "/index.html"):
                 return self.send((HERE / "web" / "index.html").read_bytes(), "text/html; charset=utf-8")
-            if url.path in ("/viewer.js", "/blocks.js", "/select.js", "/missions.js", "/wholemap.js", "/grade.js", "/post.js"):
+            if url.path in ("/viewer.js", "/blocks.js", "/select.js", "/missions.js", "/wholemap.js", "/ingame.js", "/grade.js", "/post.js"):
                 return self.send((HERE / "web" / url.path[1:]).read_bytes(), "text/javascript; charset=utf-8")
             if url.path == "/api/missions":
                 return self.send({"missions": missions.names(self.game)})
@@ -1050,6 +1051,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send({"pieces": self.game.catalogue(query["group"], query["id"])})
             if url.path == "/api/piece":
                 return self.send(self.game.piece(query["group"], query["id"], query["piece"]))
+            if url.path.startswith("/hud/"):
+                image = hud.picture(self.game.content, url.path[5:])
+                if image:
+                    return self.send(image, "image/png")
             if url.path.startswith("/modeltex/"):
                 image = self.game.library.textures.get(unquote(url.path[10:]))
                 if image:
