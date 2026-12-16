@@ -302,6 +302,23 @@ local function cut(sweep, gone, now)
     end
 end
 
+-- The white flash when a slot is used: it starts at this strength and fades. None for the roll while we draw it.
+local flashStart = nil      -- the game's own strength
+
+local function noFlash(sweep, off)
+    local start = sweep.USAGE_HIGHLIGHT_START
+    if off then
+        if flashStart and start == 0 then sweep.USAGE_HIGHLIGHT_START = flashStart end
+        return
+    end
+    if start ~= 0 then
+        flashStart = start
+        sweep.USAGE_HIGHLIGHT_START = 0.0
+        util.say(string.format("stamina: roll icon flash was %.2f, now off", start))
+    end
+    if sweep.UsageHighlight ~= 0 then sweep.UsageHighlight = 0.0 end     -- one already fading
+end
+
 local function fill(button, lite, share, off)
     if lite then
         button:SetCooldownFractionLite(FILL_REVERSED and 1 - share or share)
@@ -309,6 +326,7 @@ local function fill(button, lite, share, off)
     end
     local sweep = button.UMG_HotbarIconBasedCooldown
     if not valid(sweep) then return end
+    pcall(noFlash, sweep, off)
     local material, collection = sweep.IconDynamicMaterial, lookup(CLOCK)
     if not valid(material) or not collection then return end
     local now = StaticFindObject("/Script/Engine.Default__KismetMaterialLibrary")
