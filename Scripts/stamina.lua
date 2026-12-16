@@ -202,6 +202,77 @@ local function try(state, name, work)
     return ok
 end
 
+-- ---- the roll button ---------------------------------------------------------
+-- The game's roll button has a fill and a counter of its own. Its every-frame function redraws it, so ours is
+-- put on straight after that: the fill shows the stamina and the counter its number.
+local BUTTON_TICK = "/Game/UI/Hotbar2/SlotIndent/UMG_HotbarSlotRollLite.UMG_HotbarSlotRollLite_C:Tick"
+local buttonHooked = false
+
+local function paintButton(state, button)
+    local share = state.value / MAX
+    button:SetCooldownFractionLite(FILL_REVERSED and 1 - share or share)
+    local counter = button.UMG_ItemSlotTextCounter
+    local number = math.floor(state.value + 0.5)
+    if valid(counter) and (number ~= state.number or os.clock() - (state.numbered or 0) > 0.5) then
+        counter:SetVisibility(3)                -- shown even without Multi-Roll
+        counter:SetVisualCount(number, true)
+        state.number, state.numbered = number, os.clock()
+    end
+end
+
+local function hookButton()
+    if buttonHooked then return end
+    local ok, problem = pcall(RegisterHook, BUTTON_TICK, function(self)
+        local state = run
+        if not state then return end
+        try(state, "roll button", function()
+            local button, pawn = self:get(), util.pawn()
+            local owner = button.PlayerCharacter
+            if not pawn or not valid(owner) or owner:GetAddress() ~= pawn:GetAddress() then return end
+            if not state.told.painting then
+                state.told.painting = true
+                util.say("stamina: drawing on the roll button")
+            end
+            state.button = button
+            paintButton(state, button)
+        end)
+    end)
+    buttonHooked = ok
+    if not ok then util.say("stamina: could not hook the roll button: " .. tostring(problem)) end
+end
+
+-- The hook above has not been seen to fire, so the button is also looked for and drawn from here. Looking is
+-- slow, so it is done once, then only every few seconds until one turns up.
+local function findButton(state, pawn)
+    if valid(state.button) then return state.button end
+    if state.searched and os.clock() - state.searched < 10 then return nil end
+    state.searched = os.clock()
+    local all, mine, seen = FindAllOf("UMG_HotbarSlotRollLite_C") or {}, nil, 0
+    for _, button in pairs(all) do
+        if button:IsValid() and not button:GetFullName():find("Default__", 1, true) then
+            seen = seen + 1
+            local owner = button.PlayerCharacter
+            local yours = valid(owner) and owner:GetAddress() == pawn:GetAddress()
+            util.say(string.format("stamina: roll button found (yours: %s, on screen: %s) %s",
+                tostring(yours), tostring(button:IsInViewport() or button:IsVisible()), button:GetFullName()))
+            if yours or not mine then mine = button end
+        end
+    end
+    if seen == 0 then util.say("stamina: no roll button of the expected kind exists") end
+    state.button = mine
+    return mine
+end
+
+-- Hand the button back as the game would draw it.
+local function releaseButton(state)
+    local button = state.button
+    if not valid(button) then return end
+    button:SetCounterVisibility(button.MultiDodgeEnabled)
+    local counter, pawn = button.UMG_ItemSlotTextCounter, util.pawn()
+    if valid(counter) and pawn then counter:SetVisualCount(pawn:NumDodgesLeft(), true) end
+    button:SetCooldownFractionLite(button.CooldownFraction)
+end
+
 local function step(state)
     local pawn = util.pawn()
     if not pawn then return end
@@ -289,77 +360,6 @@ local function hookTick()
     end)
     ticking = ok
     if not ok then util.say("stamina: could not hook the character's tick, using a timer: " .. tostring(problem)) end
-end
-
--- ---- the roll button ---------------------------------------------------------
--- The game's roll button has a fill and a counter of its own. Its every-frame function redraws it, so ours is
--- put on straight after that: the fill shows the stamina and the counter its number.
-local BUTTON_TICK = "/Game/UI/Hotbar2/SlotIndent/UMG_HotbarSlotRollLite.UMG_HotbarSlotRollLite_C:Tick"
-local buttonHooked = false
-
-local function paintButton(state, button)
-    local share = state.value / MAX
-    button:SetCooldownFractionLite(FILL_REVERSED and 1 - share or share)
-    local counter = button.UMG_ItemSlotTextCounter
-    local number = math.floor(state.value + 0.5)
-    if valid(counter) and (number ~= state.number or os.clock() - (state.numbered or 0) > 0.5) then
-        counter:SetVisibility(3)                -- shown even without Multi-Roll
-        counter:SetVisualCount(number, true)
-        state.number, state.numbered = number, os.clock()
-    end
-end
-
-local function hookButton()
-    if buttonHooked then return end
-    local ok, problem = pcall(RegisterHook, BUTTON_TICK, function(self)
-        local state = run
-        if not state then return end
-        try(state, "roll button", function()
-            local button, pawn = self:get(), util.pawn()
-            local owner = button.PlayerCharacter
-            if not pawn or not valid(owner) or owner:GetAddress() ~= pawn:GetAddress() then return end
-            if not state.told.painting then
-                state.told.painting = true
-                util.say("stamina: drawing on the roll button")
-            end
-            state.button = button
-            paintButton(state, button)
-        end)
-    end)
-    buttonHooked = ok
-    if not ok then util.say("stamina: could not hook the roll button: " .. tostring(problem)) end
-end
-
--- The hook above has not been seen to fire, so the button is also looked for and drawn from here. Looking is
--- slow, so it is done once, then only every few seconds until one turns up.
-local function findButton(state, pawn)
-    if valid(state.button) then return state.button end
-    if state.searched and os.clock() - state.searched < 10 then return nil end
-    state.searched = os.clock()
-    local all, mine, seen = FindAllOf("UMG_HotbarSlotRollLite_C") or {}, nil, 0
-    for _, button in pairs(all) do
-        if button:IsValid() and not button:GetFullName():find("Default__", 1, true) then
-            seen = seen + 1
-            local owner = button.PlayerCharacter
-            local yours = valid(owner) and owner:GetAddress() == pawn:GetAddress()
-            util.say(string.format("stamina: roll button found (yours: %s, on screen: %s) %s",
-                tostring(yours), tostring(button:IsInViewport() or button:IsVisible()), button:GetFullName()))
-            if yours or not mine then mine = button end
-        end
-    end
-    if seen == 0 then util.say("stamina: no roll button of the expected kind exists") end
-    state.button = mine
-    return mine
-end
-
--- Hand the button back as the game would draw it.
-local function releaseButton(state)
-    local button = state.button
-    if not valid(button) then return end
-    button:SetCounterVisibility(button.MultiDodgeEnabled)
-    local counter, pawn = button.UMG_ItemSlotTextCounter, util.pawn()
-    if valid(counter) and pawn then counter:SetVisualCount(pawn:NumDodgesLeft(), true) end
-    button:SetCooldownFractionLite(button.CooldownFraction)
 end
 
 -- ---- on and off --------------------------------------------------------------
