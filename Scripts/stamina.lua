@@ -208,9 +208,21 @@ end
 local BUTTON_TICK = "/Game/UI/Hotbar2/SlotIndent/UMG_HotbarSlotRollLite.UMG_HotbarSlotRollLite_C:Tick"
 local buttonHooked = false
 
-local function paintButton(state, button)
-    local share = state.value / MAX
-    button:SetCooldownFractionLite(FILL_REVERSED and 1 - share or share)
+-- There are two roll buttons: the desktop one, whose fill is a cooldown sweep, and a "Lite" one.
+local function fill(button, lite, share, grey)
+    if lite then
+        button:SetCooldownFractionLite(FILL_REVERSED and 1 - share or share)
+    else
+        local sweep = button.UMG_HotbarIconBasedCooldown
+        if valid(sweep) then
+            local remaining = FILL_REVERSED and share or 1 - share      -- as a cooldown: what is still to come
+            sweep:UpdateCooldown(MAX, remaining * MAX, 0.0, grey)
+        end
+    end
+end
+
+local function paintButton(state, button, lite)
+    fill(button, lite, state.value / MAX, state.exhausted)
     local counter = button.UMG_ItemSlotTextCounter
     local number = math.floor(state.value + 0.5)
     local at = button:GetAddress()
@@ -233,7 +245,7 @@ local function hookButton()
                 state.told.painting = true
                 util.say("stamina: drawing on the roll button, after its own tick")
             end
-            paintButton(state, button)
+            paintButton(state, button, true)
         end)
     end)
     buttonHooked = ok
@@ -245,27 +257,35 @@ end
 -- Looking is slow, so it is done when a character appears and once more a little later, for a late screen.
 local function findButtons(state)
     if state.search and os.clock() < state.search then return end
-    local live = {}
-    for _, button in pairs(FindAllOf("UMG_HotbarSlotRollLite_C") or {}) do
-        -- /Engine/Transient: made while playing, not one of the blueprints' own templates
-        if button:IsValid() and button:GetFullName():find("/Engine/Transient", 1, true) then
-            live[#live + 1] = button
+    local live, counts = {}, {}
+    for _, kind in ipairs({ { class = "UMG_HotbarSlotRoll_C", lite = false },
+                            { class = "UMG_HotbarSlotRollLite_C", lite = true } }) do
+        local n = 0
+        for _, button in pairs(FindAllOf(kind.class) or {}) do
+            -- /Engine/Transient: made while playing, not one of the blueprints' own templates
+            if button:IsValid() and button:GetFullName():find("/Engine/Transient", 1, true) then
+                live[#live + 1], n = { widget = button, lite = kind.lite }, n + 1
+            end
         end
+        counts[#counts + 1] = kind.class .. " " .. n
     end
     state.buttons, state.searches = live, (state.searches or 0) + 1
     state.search = (#live == 0 or state.searches < 2) and os.clock() + 5 or math.huge
-    util.say("stamina: live roll buttons found: " .. #live)
+    util.say("stamina: live roll buttons: " .. table.concat(counts, ", "))
 end
 
 -- Hand the buttons back as the game would draw them.
 local function releaseButtons(state)
     local pawn = util.pawn()
-    for _, button in ipairs(state.buttons or {}) do
+    for _, one in ipairs(state.buttons or {}) do
+        local button = one.widget
         if valid(button) then
-            button:SetCounterVisibility(button.MultiDodgeEnabled)
+            if not one.lite then fill(button, false, 1, false)
+            else button:SetCooldownFractionLite(button.CooldownFraction) end
             local counter = button.UMG_ItemSlotTextCounter
             if valid(counter) and pawn then counter:SetVisualCount(pawn:NumDodgesLeft(), true) end
-            button:SetCooldownFractionLite(button.CooldownFraction)
+            if one.lite then button:SetCounterVisibility(button.MultiDodgeEnabled)
+            elseif valid(counter) then counter:SetVisibility(1) end      -- 1: not shown
         end
     end
 end
@@ -330,8 +350,8 @@ local function step(state)
     try(state, "bar", function() draw(state) end)
     try(state, "button", function()
         findButtons(state)
-        for _, button in ipairs(state.buttons or {}) do
-            if valid(button) then paintButton(state, button) end
+        for _, one in ipairs(state.buttons or {}) do
+            if valid(one.widget) then paintButton(state, one.widget, one.lite) end
         end
     end)
 end
