@@ -254,7 +254,29 @@ local function sweatApply()
     return "applied. " .. sweatShow()
 end
 
+-- The effect runs out by itself after a moment, so to keep it on, put it back as soon as it is gone.
+local sweatHeld = nil
+
+local function sweatKeep()
+    local system, problem = effectParts()
+    if not system then return problem end
+    local mine = {}
+    sweatHeld = mine
+    LoopAsync(100, function()
+        if sweatHeld ~= mine then return true end           -- true ends the loop
+        util.onGame(function()
+            local now, _, class = effectParts()
+            if sweatHeld == mine and now and now:GetGameplayEffectCount(class, nil, false) == 0 then
+                now:BP_ApplyGameplayEffectToSelf(class, 1.0, now:MakeEffectContext())
+            end
+        end)
+        return false
+    end)
+    return "kept on until you remove it. " .. sweatShow()
+end
+
 local function sweatRemove()
+    sweatHeld = nil
     local system, problem, class = effectParts()
     if not system then return problem end
     system:RemoveActiveGameplayEffectBySourceEffect(class, nil, -1)     -- every copy, whoever put it there
@@ -272,6 +294,7 @@ function tests.page()
         { label = "Rolls: put back", action = rollBack },
         { label = "Sweat: show", action = sweatShow },
         { label = "Sweat: apply", action = sweatApply },
+        { label = "Sweat: keep on", action = sweatKeep },
         { label = "Sweat: remove", action = sweatRemove },
         { label = "Damage taken: show", action = damageShow },
         { label = "Damage taken: a tenth", action = damageTimes(0.1) },
