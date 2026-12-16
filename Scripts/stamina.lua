@@ -221,9 +221,45 @@ local CLOCK = "/Game/UI/Materials/HotBar2/SlotBig/GameTime.GameTime"
 -- The material only splits the icon in two in its grey mode, so the blue icon is cut off here: the panel
 -- holding it clips to its own edges and is moved down, and the picture inside is moved up by as much, which
 -- leaves the picture where it was with its top missing. The dark shape behind then shows through.
+-- The part cut off is shown in grey by a second picture behind the blue one: the same material in its grey
+-- mode. It sits in the same panel but is told to clip to its own edges only, so the cut does not take it too.
+local GHOST = "DevKitGhost"
+local ghostSaid = false
+
+local function ghost(sweep, panel, icon, now)
+    for i = 0, panel:GetChildrenCount() - 1 do          -- ours may be there from before a reload
+        local child = panel:GetChildAt(i)
+        if valid(child) and child:GetFName():ToString():find(GHOST, 1, true) then return child end
+    end
+    local material = sweep.IconDynamicMaterial
+    if not (valid(material) and now) then return nil end
+    local image = StaticConstructObject(StaticFindObject("/Script/UMG.Image"), sweep.WidgetTree,
+        FName(GHOST .. tostring(math.random(1000000))))
+    image:SetBrushFromMaterial(material.Parent)
+    local grey = image:GetDynamicMaterial()
+    grey:CopyParameterOverrides(material)
+    grey:SetScalarParameterValue(FName("UseGreyIcon"), 1.0)
+    grey:SetScalarParameterValue(FName("CooldownDuration"), 100000.0)
+    grey:SetScalarParameterValue(FName("CooldownReduction"), 0.0)
+    grey:SetScalarParameterValue(FName("CooldownStart"), now)
+    local slot, like = panel:AddChildToCanvas(image), icon.Slot.LayoutData
+    slot:SetAnchors({ Minimum = { X = like.Anchors.Minimum.X, Y = like.Anchors.Minimum.Y },
+                      Maximum = { X = like.Anchors.Maximum.X, Y = like.Anchors.Maximum.Y } })
+    slot:SetOffsets({ Left = like.Offsets.Left, Top = like.Offsets.Top,
+                      Right = like.Offsets.Right, Bottom = like.Offsets.Bottom })
+    slot:SetAlignment({ X = like.Alignment.X, Y = like.Alignment.Y })
+    slot:SetZOrder(-1)                                  -- behind the blue one
+    image:SetClipping(2)                                -- 2: its own edges, whatever its parents clip
+    if not ghostSaid then
+        ghostSaid = true
+        util.say("stamina: grey copy of the roll icon made")
+    end
+    return image
+end
+
 local heightSaid = false
 
-local function cut(sweep, gone)
+local function cut(sweep, gone, now)
     local panel, icon = sweep.WidgetTree.RootWidget, sweep.Icon
     if not (valid(panel) and valid(icon)) then return end
     local height = 0
@@ -240,6 +276,16 @@ local function cut(sweep, gone)
     panel:SetClipping(down > 0 and 1 or 0)              -- 1: clip to bounds, 0: as usual
     panel:SetRenderTranslation({ X = 0, Y = down })
     icon:SetRenderTranslation({ X = 0, Y = -down })
+    local ok, problem = pcall(function()
+        local behind = ghost(sweep, panel, icon, now)
+        if not behind then return end
+        behind:SetRenderTranslation({ X = 0, Y = -down })
+        behind:SetVisibility(down > 0 and 3 or 2)       -- 3: shown, 2: hidden
+    end)
+    if not ok and not ghostSaid then
+        ghostSaid = true
+        util.say("stamina: no grey copy: " .. tostring(problem))
+    end
 end
 
 local function fill(button, lite, share, grey)
@@ -249,11 +295,11 @@ local function fill(button, lite, share, grey)
     end
     local sweep = button.UMG_HotbarIconBasedCooldown
     if not valid(sweep) then return end
-    cut(sweep, grey and 0 or 1 - share)                 -- exhausted, the grey icon shows the level by itself
     local material, collection = sweep.IconDynamicMaterial, lookup(CLOCK)
     if not valid(material) or not collection then return end
     local now = StaticFindObject("/Script/Engine.Default__KismetMaterialLibrary")
         :GetScalarParameterValue(button, collection, FName("GameTime"))
+    cut(sweep, grey and 0 or 1 - share, now)            -- exhausted, the grey icon shows the level by itself
     local done = FILL_REVERSED and share or 1 - share       -- 0: line at the top, 1: at the bottom
     done = math.min(done, 0.999)                            -- at 1 the cooldown is over and the line goes
     material:SetScalarParameterValue(FName("CooldownDuration"), LENGTH)
