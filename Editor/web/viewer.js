@@ -1257,6 +1257,7 @@ async function buildMesh(touched) {
   }
   meshed = { tile, textures: textureArray, ids, data, chunks };
   meshes = [...chunks.values()].flat().filter(Boolean);
+  if (around) await around.mesh();
   if (unknownBlocks.size && await learnBlocks()) return buildMesh(stale);
   return meshes.reduce((total, mesh) => total + mesh.quads, 0);
 }
@@ -1335,7 +1336,6 @@ function areaModels(area) {
 
 // The tile's own objects, plus those of whichever prefab is chosen in each marked area.
 function placedModels() {
-  if (tile.joined) return tile.joined;                        // the whole-map view worked these out already
   // The tile's own objects go where they were moved, and again for each copy; a removed one has [] for a place.
   const placed = [], shifted = by => ([x, y, z]) => [x + by[0], y + by[1], z + by[2]];
   const copiesOf = {};
@@ -1710,7 +1710,7 @@ function pose(mesh, frame) {
 // Idle movement loops while "Play animations" is ticked; doors and chests move only when asked.
 function animateModels(seconds) {
   for (const mesh of modelMeshes) {
-    if (!mesh.mover) continue;
+    if (!mesh.mover || !tile.animations[mesh.mover.model.motion.animation]) continue;    // a new tile is still loading
     const motion = mesh.mover.model.motion, { frames, length } = tile.animations[motion.animation];
     let frame = 0;
     if (motion.once) {
@@ -1779,8 +1779,7 @@ function buildOutlines() {
   boxes = [
     ...tile.regions.map(r => outline(r.pos, r.size, colour(r), 'region', r.name || r.tags || (r.type === 'loot' ? 'chest spot (chance)' : r.type === 'spawn' ? 'mob spawn' : ''))),
     ...tile.doors.map(d => outline(d.pos, d.size, [0, 0.9, 1], 'door', d.name)),
-    // the whole-map view: a box round each tile, whose name can be read from any distance
-    ...(tile.parts || []).map(p => outline(p.pos, p.size, [1, 1, 1], 'section', p.id)),
+    ...(around?.outlines() || []),                              // the rest of the mission, round this tile
     ...(tile.chests || []).flatMap(c => {                        // a chest of the map's own moves with its label
       const key = `object:${c.actor}`, now = c.actor !== 'placed' && tile.moved[key];
       if (now && !now.length) return [];
@@ -1791,6 +1790,7 @@ function buildOutlines() {
   for (const b of boxes) if (b.label) {
     b.span = document.createElement('span');
     b.span.textContent = b.label;
+    if (b.open) { b.span.onclick = b.open; b.span.className = 'section'; }
     b.span.style.color = `rgb(${b.tint.map(v => v * 255).join(',')})`;
     $('labels').append(b.span);
   }
@@ -1894,6 +1894,11 @@ function draw(now = performance.now()) {
   const drawBlocks = blend => {
     gl.uniform3f(slideAt, 0, 0, 0);
     drawList(meshes, blend);
+    if (around) {
+      gl.uniform3fv(slideAt, around.at);
+      drawList(around.blocks, blend);
+      gl.uniform3f(slideAt, 0, 0, 0);
+    }
     if (carry) {
       gl.uniform3fv(slideAt, carry.blocks);
       drawList(lifted.blocks, blend);
@@ -1907,6 +1912,7 @@ function draw(now = performance.now()) {
   drawBlocks(false);
   // water comes last, over everything solid, models included
   drawModels(m, cut);
+  if (around) drawModels(m, cut, false, around.models);
   if (carry) drawModels(m, cut, false, lifted.models, carry.models);
   const marks = !building || typeof selectionLine === 'undefined' ? []
     : [selected() && selectionLine, pasteGhost?.at && pasteGhost.line].filter(Boolean);
@@ -1940,8 +1946,10 @@ function draw(now = performance.now()) {
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.depthMask(true); gl.colorMask(false, false, false, false);
     drawModels(m, cut, true);
+    if (around) drawModels(m, cut, true, around.models);
     gl.colorMask(true, true, true, true); gl.depthMask(false); gl.depthFunc(gl.LEQUAL);
     drawModels(m, cut, true);
+    if (around) drawModels(m, cut, true, around.models);
     gl.depthFunc(gl.LESS);
   }
   gl.disable(gl.BLEND); gl.depthMask(true);
@@ -1968,7 +1976,7 @@ function draw(now = performance.now()) {
     const [x, y, z] = b.anchor;
     const at = i => m[i] * x + m[4 + i] * y + m[8 + i] * z + m[12 + i];
     const w = at(3);
-    const visible = shown && $('showLabels').checked && w > 0 && (b.kind === 'section' || (tile.parts ? w < 200 : camera.distance < 320));
+    const visible = shown && $('showLabels').checked && w > 0 && (b.kind === 'section' || (around ? w < 200 : camera.distance < 320));
     b.span.style.display = visible ? '' : 'none';
     if (visible) {
       b.span.style.left = `${(at(0) / w * 0.5 + 0.5) * canvas.clientWidth}px`;
@@ -3028,7 +3036,7 @@ let all = [], loading = false;
 function showList() {
   const words = $('search').value.toLowerCase().split(/\s+/).filter(Boolean);
   // with a whole map open and nothing searched for, the list is its tiles, in order
-  const listed = tile?.parts && !words.length ? tile.parts : all;
+  const listed = around && !words.length ? around.list : all;
   const found = listed.filter(t => words.every(w => `${t.group} ${t.id}`.toLowerCase().includes(w)));
   $('list').replaceChildren(...found.slice(0, 400).map(t => {
     const button = document.createElement('button');
@@ -3036,7 +3044,7 @@ function showList() {
     note.textContent = ` ${t.group}`;
     button.append(t.id, note);
     button.className = tile && tile.id === t.id && tile.group === t.group ? 'on' : '';
-    button.onclick = () => open(t.group, t.id);
+    button.onclick = t.open || (() => open(t.group, t.id));
     return button;
   }));
 }
@@ -3070,10 +3078,11 @@ async function open(group, id) {
     status(`Loading textures (${next.pack})…`, 0.1);
     next.stock = await getJson(`/api/blocks?group=${encodeURIComponent(group)}&id=${encodeURIComponent(id)}`)
       .then(listed => listed.blocks || []).catch(() => []);      // without the list they load as they are placed
+    if (around && !around.has(next)) { around.drop(); around = null; }   // a tile from somewhere else
+    if (around) await around.prepare(next);                              // adds its blocks' kinds, before their pictures load
     await loadTextures(next.palette, next.stock);
     if (building) leaveBuild();
-    for (const button of EDIT_BUTTONS) $(button).disabled = false;
-    $('wholeMap').value = '';
+    $('wholeMap').value = around?.mission || '';
     tile = next;
     letGo();
     picked = ghost = carrying = null;

@@ -1,14 +1,22 @@
 'use strict';
-// The whole-map view: every tile of a mission's way through, joined at the doors. Looking only, no editing yet.
-// Each tile is loaded as usual (with your changes and its houses), then copied into one big map.
+// The whole-map view. One tile of the mission is open as usual, so every tool works on it, and the other tiles are
+// drawn round it, joined at the doors. Picking another one (in the list, or by its name in the view) opens that.
+// Each tile keeps its own way up while open, so the map turns to match.
 
-const EDIT_BUTTONS = ['editMode', 'buildMode', 'resetPlace'];
+let around = null;
 
 async function listMissions() {
   const { missions } = await getJson('/api/missions');
   const pick = $('wholeMap');
   pick.append(...missions.map(name => new Option(name, name)));
-  pick.onchange = () => { if (pick.value) openWholeMap(pick.value); };
+  pick.onchange = () => {
+    if (pick.value) return openWholeMap(pick.value);
+    if (!around || loading) return;
+    around.drop();
+    around = null;
+    buildOutlines(); showList();
+    dirty = true;
+  };
 }
 
 // One tile's reply, unpacked: the same steps open() takes.
@@ -30,81 +38,178 @@ async function fetchTile(group, id) {
   return next;
 }
 
+// A box [x, z, width, depth] inside a map of [width, depth], after quarter turns clockwise.
+function turnBoxBy(quarters, [x, z, dx, dz], [W, D]) {
+  for (let q = 0; q < (quarters & 3); q++) { [x, z, dx, dz] = [D - z - dz, x, dz, dx]; [W, D] = [D, W]; }
+  return [x, z, dx, dz];
+}
+
+// A tile's own width and depth, before the layout turns it.
+const ownSize = part => part.turn % 2 ? [part.size[2], part.size[0]] : [part.size[0], part.size[2]];
+
+// A box of the whole map, {pos, size}, as tile "home" sees it from the inside.
+function seenFrom(home, pos, size) {
+  const [x, z, dx, dz] = turnBoxBy(4 - home.turn, [pos[0] - home.pos[0], pos[2] - home.pos[2], size[0], size[2]],
+                                   [home.size[0], home.size[2]]);
+  return { pos: [x, pos[1] - home.pos[1], z], size: [dx, size[1], dz] };
+}
+
+// A box of tile "part", [pos, size] from its own corner, where it lies in the whole map.
+function inMap(part, pos, size) {
+  const [x, z, dx, dz] = turnBoxBy(part.turn, [pos[0], pos[2], size[0], size[2]], ownSize(part));
+  return { pos: [x + part.pos[0], pos[1] + part.pos[1], z + part.pos[2]], size: [dx, size[1], dz] };
+}
+
+function surroundings(layout) {
+  const tiles = new Map();                                     // part number -> its tile, fetched
+  let others = null, textures = null;
+  const self = {
+    mission: layout.name, layout, current: 0, blocks: [], models: [], at: [0, 0, 0],
+    has: next => { const p = layout.tiles[self.current]; return p.id === next.id && p.group === next.group; },
+    get list() {
+      return layout.tiles.map((p, n) => ({ ...p, current: n === self.current, open: () => activate(n) }));
+    },
+    drop() { freeMeshes(self.blocks); freeMeshes(self.models); self.blocks = []; self.models = []; textures = null; others = null; },
+
+    // Everything but the open tile, gathered into one box as the open tile sees it.
+    async prepare(next) {
+      self.drop();
+      const home = layout.tiles[self.current], keep = tile, placed = [];
+      // the open tile may get edited, so any copy of it kept from before is stale
+      for (const n of tiles.keys()) if (layout.tiles[n].id === home.id) tiles.delete(n);
+      for (const [n, part] of layout.tiles.entries()) {
+        if (n === self.current) continue;
+        if (!tiles.has(n)) {
+          status(`Reading ${part.id}…`, n / layout.tiles.length);
+          const one = await fetchTile(part.group, part.id);
+          tile = one;                                          // applyPrefabs and placedModels work on "tile"
+          applyPrefabs();
+          one.shown = [...placedModels()].filter(({ model }) => model.effect !== 'particles' && model.effect !== 'light');
+          tile = keep;
+          tiles.set(n, one);
+        }
+        placed.push({ part, one: tiles.get(n), quarters: (part.turn - home.turn) & 3, ...seenFrom(home, part.pos, part.size) });
+      }
+      const low = [0, 1, 2].map(i => Math.min(0, ...placed.map(p => p.pos[i])));
+      const size = [0, 1, 2].map(i => Math.max(1, ...placed.map(p => p.pos[i] + p.size[i] - low[i])));
+      const ids = new Uint16Array(size[0] * size[1] * size[2]), data = new Uint8Array((ids.length + 1) >> 1);
+      const models = [], boxes = [];
+      for (const { part, one, quarters, pos } of placed) {
+        const [w, h, d] = one.size, offset = pos.map((v, i) => v - low[i]);
+        // which way stairs, doors and the like face, after the turn
+        let facing = new Map();
+        if (quarters) {
+          const pairs = new Set();
+          for (let i = 0; i < one.ids.length; i++) if (one.ids[i]) pairs.add(one.ids[i] * 16 + ((one.data[i >> 1] >> (i & 1 ? 0 : 4)) & 15));
+          let now = [...pairs].map(key => key & 15);
+          const kinds = [...pairs].map(key => key >> 4);
+          for (let q = 0; q < quarters; q++) now = (await request('/api/turnblocks', { pairs: kinds.map((id, k) => [id, now[k]]) })).data;
+          facing = new Map([...pairs].map((key, k) => [key, now[k]]));
+        }
+        for (let y = 0; y < h; y++) for (let z = 0; z < d; z++) for (let x = 0; x < w; x++) {
+          const from = (y * d + z) * w + x, block = one.ids[from];
+          if (!block) continue;
+          let value = (one.data[from >> 1] >> (from & 1 ? 0 : 4)) & 15;
+          if (quarters) value = facing.get(block * 16 + value);
+          const [tx, tz] = quarters === 1 ? [d - 1 - z, x] : quarters === 2 ? [w - 1 - x, d - 1 - z] : quarters === 3 ? [z, w - 1 - x] : [x, z];
+          const to = ((y + offset[1]) * size[2] + tz + offset[2]) * size[0] + tx + offset[0];
+          ids[to] = block;
+          data[to >> 1] = to & 1 ? (data[to >> 1] & 0xF0) | value : (data[to >> 1] & 0x0F) | (value << 4);
+        }
+        const point = ([x, y, z]) => {
+          const [tx, tz] = turnBoxBy(quarters, [x, z, 0, 0], [w, d]);
+          return [tx + pos[0], y + pos[1], tz + pos[2]];
+        };
+        for (const { model, move } of one.shown) models.push({ model, move: p => point(move(p)) });
+        const addKind = p => {
+          if (!next.lookup.has(p.id * 16 + p.data)) { next.palette.push(p); next.lookup.set(p.id * 16 + p.data, p); }
+        };
+        one.palette.forEach(addKind);
+        for (const [key, value] of facing) {             // the same blocks, facing their new way
+          const info = one.palette.find(p => p.id === key >> 4);
+          if (info) addKind({ ...info, data: value });
+        }
+        Object.assign(next.animations, one.animations);
+        for (const [list, kind] of [[one.regions, 'region'], [one.doors, 'door']]) {
+          for (const r of list) {
+            const box = seenFrom(home, ...Object.values(inMap(part, r.pos, r.size)));
+            boxes.push({ ...box, kind, type: r.type, label: r.name || r.tags || (r.type === 'loot' ? 'chest spot (chance)' : r.type === 'spawn' ? 'mob spawn' : '') });
+          }
+        }
+      }
+      self.at = low;
+      others = { size, ids, data, models, boxes };
+    },
+
+    async mesh() {
+      if (!others || textures === textureArray) return;
+      textures = textureArray;
+      freeMeshes(self.blocks); freeMeshes(self.models);
+      const blocks = [], { size, ids, data } = others;
+      const fill = filler(size, ids, data, tile.lookup);
+      for (let z = 0, n = 0; z < size[2]; z += CHUNK) for (let x = 0; x < size[0]; x += CHUNK, n++) {
+        const solid = new Builder(), liquid = new Builder();
+        fill(solid, liquid, x, z);
+        for (const [builder, blend] of [[solid, false], [liquid, true]]) if (builder.quads) blocks.push({ ...builder.upload(), blend });
+        if (n % 8 === 7) { status('Drawing the rest of the map…', z / size[2]); await nextFrame(); }
+      }
+      const groups = new Map(), movers = [];
+      for (const { model, move } of others.models) await addModel(groups, movers, model, move);
+      self.blocks = blocks;
+      self.models = uploadModels(groups, movers);
+    },
+
+    outlines() {
+      const colour = b => b.kind === 'door' ? [0, 0.9, 1] : ({ trigger: [1, 0.6, 0.15], spawn: [1, 0.25, 0.25], loot: [1, 0.9, 0.2] })[b.type] || [1, 0.2, 0.8];
+      const home = layout.tiles[self.current];
+      return [
+        ...(others?.boxes || []).map(b => outline(b.pos, b.size, colour(b), b.kind, b.label)),
+        ...layout.tiles.map((p, n) => {
+          const box = seenFrom(home, p.pos, p.size);
+          return { ...outline(box.pos, box.size, n === self.current ? [0.5, 1, 0.6] : [1, 1, 1], 'section', p.id),
+                   open: n === self.current ? null : () => activate(n) };
+        }),
+      ];
+    },
+  };
+  return self;
+}
+
+// Open tile n of the mission, keeping the view where it was over the map.
+async function activate(n) {
+  if (loading || !around) return;
+  const from = around.layout.tiles[around.current], to = around.layout.tiles[n];
+  const view = { ...camera, target: camera.target.slice() };
+  await saving;                                                // so the tile left behind is read with its edits
+  around.current = n;
+  await open(to.group, to.id);
+  const at = seenFrom(to, inMap(from, view.target, [0, 0, 0]).pos, [0, 0, 0]).pos;
+  camera.target = at;
+  camera.distance = view.distance;
+  camera.pitch = view.pitch;
+  camera.yaw = view.yaw - ((from.turn - to.turn) & 3) * Math.PI / 2;
+  dirty = true;
+}
+
 async function openWholeMap(name) {
   if (loading) return;
-  loading = true;
-  const before = tile;
   try {
     status(`Laying out ${name}…`, 0);
     const layout = await getJson(`/api/layout?name=${encodeURIComponent(name)}`);
     if (!layout.tiles?.length) throw new Error('no tiles to show');
-    if (building) leaveBuild();
-    if (editing) $('editMode').click();
-    letGo();
-    picked = ghost = carrying = null;
-    const [sx, sy, sz] = layout.size;
-    const ids = new Uint16Array(sx * sy * sz), data = new Uint8Array(Math.ceil(ids.length / 2));
-    const palette = new Map(), animations = {}, joined = [], regions = [], doors = [];
-    let first = null;
-    for (const [number, part] of layout.tiles.entries()) {
-      status(`Reading ${part.id} (${number + 1} of ${layout.tiles.length})…`, number / layout.tiles.length);
-      const one = await fetchTile(part.group, part.id);
-      first ||= one;
-      tile = one;                                     // applyPrefabs and placedModels work on "tile"
-      applyPrefabs();
-      const [w, h, d] = one.size, [ox, oy, oz] = part.pos;
-      for (let y = 0; y < h; y++) for (let z = 0; z < d; z++) for (let x = 0; x < w; x++) {
-        const from = (y * d + z) * w + x, block = one.ids[from];
-        if (!block) continue;
-        const to = ((y + oy) * sz + z + oz) * sx + x + ox, value = (one.data[from >> 1] >> (from & 1 ? 0 : 4)) & 15;
-        ids[to] = block;
-        data[to >> 1] = to & 1 ? (data[to >> 1] & 0xF0) | value : (data[to >> 1] & 0x0F) | (value << 4);
-      }
-      const shift = p => [p[0] + ox, p[1] + oy, p[2] + oz];
-      for (const { model, move } of placedModels()) {   // particles and lamps are left out
-        if (model.effect === 'particles' || model.effect === 'light') continue;
-        joined.push({ model, move: p => shift(move(p)) });
-      }
-      for (const p of one.palette) palette.set(p.id * 16 + p.data, p);
-      Object.assign(animations, one.animations);
-      regions.push(...one.regions.map(r => ({ ...r, pos: shift(r.pos) })));
-      doors.push(...one.doors.map(r => ({ ...r, pos: shift(r.pos) })));
-    }
-    const next = {
-      ...first, parts: layout.tiles, mission: name, id: name, group: 'whole map', size: layout.size, joined, regions, doors, animations,
-      baseIds: ids, baseData: data, palette: [...palette.values()], lookup: palette,
-      prefabs: [], pieces: {}, movable: {}, moved: {}, copies: {}, edited: {}, spots: {}, models: [], dayModels: [],
-      nightModels: [], particles: {}, mobSpots: [], mobModels: {}, mobs: [], chests: [], chestKinds: {}, stock: [],
-    };
-    tile = next;
-    past = []; future = []; givenUp.clear(); unknownBlocks.clear();
-    catalogueFor = null;
-    clearTimeout(nudgeTimer);
-    note('');
-    status('Drawing the whole map…', 0.9);
-    await loadTextures(next.palette, []);
-    applyPrefabs();
-    const faces = await buildMesh();
-    await buildModels();
-    buildOutlines();
-    buildPrefabPanel();
-    camera.target = [sx / 2, sy / 2, sz / 2];
-    camera.distance = Math.max(sx, sz) * 1.1;
-    $('cut').max = sy;
-    $('cut').value = sy;
-    $('cutValue').textContent = sy;
-    $('info').style.display = 'none';
-    for (const button of EDIT_BUTTONS) $(button).disabled = true;
-    showList();
-    showPicked();
+    around?.drop();
+    around = surroundings(layout);
+    around.current = Math.max(0, layout.tiles.findIndex(p => p.label === 'start'));
+    const home = layout.tiles[around.current];
+    await open(home.group, home.id);
+    const whole = seenFrom(home, [0, 0, 0], layout.size);
+    camera.target = whole.pos.map((v, i) => v + whole.size[i] / 2);
+    camera.distance = Math.max(whole.size[0], whole.size[2]) * 1.1;
     dirty = true;
-    status(`${name}: ${layout.tiles.length} tiles, ${sx}×${sy}×${sz}, ${faces.toLocaleString()} faces. Looking only: ` +
-           'pick a tile on the left to edit it.' + (layout.notes.length ? ` · ${layout.notes.join(' · ')}` : ''));
+    status(`${name}: ${layout.tiles.length} tiles. Editing ${home.id}; pick another by its name.` +
+           (layout.notes.length ? ` · ${layout.notes.join(' · ')}` : ''));
   } catch (error) {
-    tile = before;
     status(`Could not lay out ${name}: ${error.message}`, undefined, true);
     console.error(error);
-  } finally {
-    loading = false;
   }
 }
