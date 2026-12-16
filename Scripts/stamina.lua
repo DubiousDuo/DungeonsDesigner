@@ -24,6 +24,7 @@ local BREATH = "/Script/Dungeons.Default__DodgeRechargingGameplayEffect"
 local SHORT = 0.05          -- seconds
 local DROPS = "/Game/Effects/ParticleSystems/PlayerGenericVFX/PS_SweatDrops.PS_SweatDrops"
 local OVERLAY = "DevKitStamina"
+local ROLL_SOUND = "/Game/AudioForce/04_playback_soundCue/04_sfx_player_step/sfx_player_roll.sfx_player_roll"
 
 local run = nil             -- the state while switched on
 
@@ -107,6 +108,19 @@ local function stopRolls(state, pawn, moving)
     if pawn:IsDodgeRolling() then
         pawn:StopAnimMontage(nil)
         pawn.CharacterMovement:StopMovementImmediately()
+    end
+end
+
+local rollVolume = nil      -- the game's own, while the roll sound is muted
+
+local function muteRoll(on)
+    local sound = StaticFindObject(ROLL_SOUND)
+    if not valid(sound) then return end
+    if on and sound.VolumeMultiplier ~= 0 then
+        rollVolume = sound.VolumeMultiplier
+        sound.VolumeMultiplier = 0
+    elseif not on and sound.VolumeMultiplier == 0 then
+        sound.VolumeMultiplier = rollVolume or 1
     end
 end
 
@@ -199,6 +213,7 @@ local function step(state)
     end)
     try(state, "no rolling", function() stopRolls(state, pawn, moving) end)
     try(state, "out of breath", function() breath(true) end)
+    try(state, "roll sound", function() muteRoll(state.exhausted) end)
     try(state, "speed", function()
         setSpeed(state, moving, state.exhausted and TIRED_SPEED or sprinting and SPRINT_SPEED or 1)
     end)
@@ -228,6 +243,7 @@ local function stop()
     local state = run
     if not state then return "stamina is off" end
     run = nil
+    pcall(muteRoll, false)
     pcall(breath, false)
     local pawn = util.pawn()
     if pawn and state.pawn == pawn:GetFullName() then
