@@ -48,6 +48,11 @@ So the first route works.
 An earlier test crashed on loading; cause not known. It used forest tiles the mission never loads, joined doors of
 different widths and removed the mission's side areas. Find out which before offering free stitching.
 
+**Also confirmed:** a swapped order (village before coast, doors of different widths) loads and plays, but a sea then
+covered the cave entrance and the ground around it. Where the game sets that water height is not known: no water
+blocks in the start, coast, village or cave tiles, and no large water object found in their maps. The whole-map
+editor must solve this before rearranged missions can be trusted.
+
 ## 3. Scripting
 
 | Step | What you get |
