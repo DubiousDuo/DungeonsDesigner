@@ -114,7 +114,6 @@ local function rollHold(wanted)
         return false
     end)
     return wanted .. " rolls, topped up after each recharge. " .. rollShow()
-end
   end
 end
 
