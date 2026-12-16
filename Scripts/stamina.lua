@@ -136,6 +136,33 @@ local function stopRolls(state, pawn, moving)
     end
 end
 
+local rollVolume = nil      -- the game's own, while the roll sound is muted
+
+local function muteRoll(on)
+    -- Never searched for here: it is picked up as you roll (step), which is when the game surely has it.
+    local sound = found[ROLL_SOUND]
+    if not valid(sound) then
+        rollVolume = nil                -- unloaded: it comes back at the game's own volume
+        return
+    end
+    if on and sound.VolumeMultiplier ~= 0 then
+        rollVolume = sound.VolumeMultiplier
+        sound.VolumeMultiplier = 0
+    elseif not on and sound.VolumeMultiplier == 0 then
+        sound.VolumeMultiplier = rollVolume or 1
+    end
+end
+
+-- ---- the parts ---------------------------------------------------------------
+local function sprintHeld()
+    local controller = util.controller()
+    if not controller then return false end
+    for _, name in ipairs(SPRINT_KEYS) do
+        if controller:IsInputKeyDown({ KeyName = FName(name) }) then return true end
+    end
+    return false
+end
+
 -- The walking speed itself is scaled, not the SpeedMultiplier attribute: speed buffs work on the attribute, and
 -- one of them could save a sprinting or tired figure of ours and hand it back later, leaving it stuck.
 -- If the game changes the walking speed itself, that new figure is remembered and scaled instead.
