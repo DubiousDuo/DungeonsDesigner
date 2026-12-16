@@ -184,8 +184,11 @@ const PASSED = new Set(['none', 'cross', 'torch', 'liquid', 'vine', 'flat', 'lad
 // What of the block at (x, y, z) can be bumped into, as boxes inside its own space.
 function solidBoxes(x, y, z) {
   const [sx, sy, sz] = tile.size;
-  if (x < 0 || y < 0 || z < 0 || x >= sx || y >= sy || z >= sz) return [];
-  const i = (y * sz + z) * sx + x, p = infoOf(i);
+  // past the open tile, or where it has nothing, the rest of a whole map may
+  const open = x >= 0 && y >= 0 && z >= 0 && x < sx && y < sy && z < sz;
+  const i = (y * sz + z) * sx + x;
+  if (!open || !tile.ids[i]) return around?.solidAt(x, y, z) || [];
+  const p = infoOf(i);
   if (!p || PASSED.has(p.shape)) return [];
   const value = nibbleAt(tile.data, i);
   if (p.shape === 'stairs') return shapeBoxes(p.shape, value, stairCornerAt(x, y, z, value));

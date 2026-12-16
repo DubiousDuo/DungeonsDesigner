@@ -77,6 +77,18 @@ function surroundings(layout) {
     },
     drop() { freeMeshes(self.blocks); freeMeshes(self.models); self.blocks = []; self.models = []; textures = null; others = null; },
 
+    // What can be bumped into in the other tiles, at a place given as the open tile counts it.
+    solidAt(x, y, z) {
+      if (!others) return [];
+      const [sx, sy, sz] = others.size, [a, b, c] = [x - self.at[0], y - self.at[1], z - self.at[2]];
+      if (a < 0 || b < 0 || c < 0 || a >= sx || b >= sy || c >= sz) return [];
+      const i = (b * sz + c) * sx + a, id = others.ids[i];
+      if (!id) return [];
+      const value = (others.data[i >> 1] >> (i & 1 ? 0 : 4)) & 15, p = tile.lookup.get(id * 16 + value);
+      if (!p) return [];
+      return p.shape === 'stairs' ? shapeBoxes(p.shape, value, null) : boxesOf(p.shape, value);
+    },
+
     // Everything but the open tile, gathered into one box as the open tile sees it.
     async prepare(next) {
       self.drop();
