@@ -241,7 +241,7 @@ local function fill(button, lite, share, grey)
     if not valid(sweep) then return end
     local left = FILL_REVERSED and share or 1 - share       -- as a cooldown: what is still to come
     sweep:OnUpdateCooldown(LENGTH, left * LENGTH, 0.0, grey)
-    report(sweep, share)
+    pcall(report, sweep, share)      -- a fault in the report must not stop the drawing
 end
 
 local function paintButton(state, button, lite)
