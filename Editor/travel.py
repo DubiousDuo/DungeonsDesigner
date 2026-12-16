@@ -88,6 +88,9 @@ def destinations(game, levels, tile_id):
         seen = out.setdefault(door, [])
         if target in tiles and target != here:
             group, entry = tiles[target]
+            names = [(t.get("name") or "").lower() for t in entry.get("doors", []) + entry.get("regions", [])]
+            if at not in names:                             # nothing of that name there: by its first door
+                at = next((n for n in names if n), at)
             if len(seen) < 6 and all(one["tile"] != entry["id"] for one in seen):
                 seen.append({"tile": entry["id"], "group": group, "where": where, "at": at})
 
@@ -96,6 +99,11 @@ def destinations(game, levels, tile_id):
         if here not in tiles:
             continue
         mine = [t.get("door") or "" for t in teleports.get(here, [])]
+        if any(dungeons[name] == [here] for name in dungeons):      # a one-room side area: the game brings
+            sources = {link[0] for link in links if link[2] == here}  # you back out by itself, so its doors do
+            if not any(source in sources for source, door, target, _, _ in links if source == here):
+                mine += [name for d in tiles[here][1].get("doors", [])
+                         if (name := d.get("name") or "") and name not in mine]
         for source, door, target, where, at in links:
             if source == here:
                 add(door, tiles, target, where, at)
