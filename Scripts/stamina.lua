@@ -135,9 +135,12 @@ end
 local rollVolume = nil      -- the game's own, while the roll sound is muted
 
 local function muteRoll(on)
-    if not on and not rollVolume then return end        -- never muted: nothing to look for
-    local sound = lookup(ROLL_SOUND)
-    if not sound then return end
+    -- Never searched for here: it is picked up as you roll (step), which is when the game surely has it.
+    local sound = found[ROLL_SOUND]
+    if not valid(sound) then
+        rollVolume = nil                -- unloaded: it comes back at the game's own volume
+        return
+    end
     if on and sound.VolumeMultiplier ~= 0 then
         rollVolume = sound.VolumeMultiplier
         sound.VolumeMultiplier = 0
@@ -212,6 +215,10 @@ local function step(state)
     try(state, "rolls", function() rolling = pawn:IsDodgeRolling() end)
     if rolling and not state.rolling and not state.exhausted then       -- a stopped roll costs nothing
         state.value, state.spent = state.value - ROLL_COST, now
+    end
+    if rolling and not state.rolling then
+        missed[ROLL_SOUND] = nil        -- look now, however recently it was not there
+        lookup(ROLL_SOUND)
     end
     state.rolling = rolling
 
