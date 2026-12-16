@@ -147,6 +147,18 @@ local function setSpeed(state, pawn, factor)
     local wanted = state.gameSpeed * factor
     if math.abs(now - wanted) > 0.01 then walking.MaxWalkSpeed = wanted end
     state.written = walking.MaxWalkSpeed
+
+    -- The run animation goes with it. Only while running: the rate is for the whole character, and attacks
+    -- and rolls (montages) should keep the timing the game gives them.
+    local rate = 1
+    if factor ~= 1 then
+        local speed, animation = pawn:GetVelocity(), pawn.Mesh:GetAnimInstance()
+        if math.abs(speed.X) + math.abs(speed.Y) > 50 and valid(animation) and not animation:Montage_IsPlaying(nil) then
+            rate = factor
+        end
+    end
+    local mesh = pawn.Mesh
+    if math.abs(mesh.GlobalAnimRateScale - rate) > 0.001 then mesh.GlobalAnimRateScale = rate end
 end
 
 local function sweat(state, pawn, on)
