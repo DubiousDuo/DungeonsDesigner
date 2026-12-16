@@ -332,6 +332,38 @@ local function tiredOn()
     return string.format("tired: speed x %.2f. %s", moving.SpeedMultiplier, shown and "" or ("no drops: " .. tostring(why)))
 end
 
+-- ---- 6: the roll icon's sweep --------------------------------------------------
+-- Holds the icon's material at a fixed point, to see what each figure looks like. Stamina must be off.
+local STEPS = { 0, 0.25, 0.5, 0.75, 1 }
+local step = 0
+
+local function iconStep()
+    local pawn = util.pawn()
+    if not pawn then return "no character yet" end
+    step = step % #STEPS + 1
+    local done = STEPS[step]
+    local collection = StaticFindObject("/Game/UI/Materials/HotBar2/SlotBig/GameTime.GameTime")
+    if not collection or not collection:IsValid() then return "the icons' clock is not loaded" end
+    local now = StaticFindObject("/Script/Engine.Default__KismetMaterialLibrary")
+        :GetScalarParameterValue(pawn, collection, FName("GameTime"))
+    local set = 0
+    for _, button in pairs(FindAllOf("UMG_HotbarSlotRoll_C") or {}) do
+        if button:IsValid() and button:GetFullName():find("/Engine/Transient", 1, true) then
+            local sweep = button.UMG_HotbarIconBasedCooldown
+            local material = sweep:IsValid() and sweep.IconDynamicMaterial
+            if material and material:IsValid() then
+                -- so long that it stands still while you look
+                material:SetScalarParameterValue(FName("CooldownDuration"), 100000.0)
+                material:SetScalarParameterValue(FName("CooldownReduction"), 0.0)
+                material:SetScalarParameterValue(FName("CooldownStart"), now - done * 100000.0)
+                material:SetScalarParameterValue(FName("UseGreyIcon"), 0.0)
+                set = set + 1
+            end
+        end
+    end
+    return string.format("icon held at %d%% of a cooldown done, on %d buttons", done * 100, set)
+end
+
 -- ---- the menu ---------------------------------------------------------------
 function tests.page()
     return { title = "Tests", items = {
@@ -341,6 +373,7 @@ function tests.page()
         { label = "Rolls: keep 5 charges", action = rollHold(5) },
         { label = "Rolls: keep 99 charges", action = rollHold(99) },
         { label = "Rolls: put back", action = rollBack },
+        { label = "Roll icon: next step", action = iconStep },
         { label = "Sweat: show", action = sweatShow },
         { label = "Sweat: apply", action = sweatApply },
         { label = "Sweat: keep on", action = sweatKeep },
