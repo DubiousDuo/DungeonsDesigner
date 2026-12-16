@@ -1968,7 +1968,7 @@ function draw(now = performance.now()) {
     const [x, y, z] = b.anchor;
     const at = i => m[i] * x + m[4 + i] * y + m[8 + i] * z + m[12 + i];
     const w = at(3);
-    const visible = shown && $('showLabels').checked && w > 0 && (b.kind === 'section' || camera.distance < 320);
+    const visible = shown && $('showLabels').checked && w > 0 && (b.kind === 'section' || (tile.parts ? w < 200 : camera.distance < 320));
     b.span.style.display = visible ? '' : 'none';
     if (visible) {
       b.span.style.left = `${(at(0) / w * 0.5 + 0.5) * canvas.clientWidth}px`;
