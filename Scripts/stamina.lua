@@ -326,12 +326,9 @@ local function paintButton(state, button, lite)
     fill(button, lite, state.value / MAX)
     local counter = button.UMG_ItemSlotTextCounter
     local number = math.floor(state.value + 0.5)
-    local at = button:GetAddress()
-    local last = state.numbers[at]
-    if valid(counter) and (not last or last.number ~= number or os.clock() - last.when > 0.5) then
+    if valid(counter) then
         counter:SetVisibility(3)                -- shown even without Multi-Roll
-        counter:SetVisualCount(number, true)
-        state.numbers[at] = { number = number, when = os.clock() }
+        counter:SetVisualCount(number, true)    -- every frame: the game writes its own roll count on a roll
     end
 end
 
@@ -350,6 +347,18 @@ local function hookButton()
         end)
     end)
     buttonHooked = ok
+    for _, name in ipairs({ "UMG_HotbarSlotRoll", "UMG_HotbarSlotRollLite" }) do
+        local path = string.format("/Game/UI/Hotbar2/SlotIndent/%s.%s_C:UpdateDodgeCounter", name, name)
+        local hooked, why = pcall(RegisterHook, path, function(self)
+            local state = run
+            if not state then return end
+            try(state, "roll counter", function()
+                local counter = self:get().UMG_ItemSlotTextCounter
+                if valid(counter) then counter:SetVisualCount(math.floor(state.value + 0.5), true) end
+            end)
+        end)
+        if not hooked then util.say("stamina: could not hook " .. name .. "'s counter: " .. tostring(why)) end
+    end
     if not ok then util.say("stamina: could not hook the roll button: " .. tostring(problem)) end
 end
 
@@ -486,7 +495,7 @@ end
 
 -- ---- on and off --------------------------------------------------------------
 local function start()
-    local state = { numbers = {}, value = MAX, spent = 0, exhausted = false, told = {}, busy = false }
+    local state = { value = MAX, spent = 0, exhausted = false, told = {}, busy = false }
     run = state
     util.onGame(hookTick)
     util.onGame(hookButton)
