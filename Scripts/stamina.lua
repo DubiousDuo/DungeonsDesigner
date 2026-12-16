@@ -211,24 +211,25 @@ local BUTTON_TICK = "/Game/UI/Hotbar2/SlotIndent/UMG_HotbarSlotRollLite.UMG_Hotb
 local buttonHooked = false
 
 -- There are two roll buttons: the desktop one, whose icon is a cooldown sweep, and a "Lite" one.
--- The sweep is drawn by its material from a starting time and a length, against a clock of the game's own (a
--- material parameter collection, not the world's game time). Asking the widget to run a cooldown starts one it
--- then counts down itself, so the material is set instead, again every frame.
-local LENGTH = 100.0
-local CLOCK = "/Game/UI/Materials/HotBar2/SlotBig/GameTime.GameTime"
-local clockSaid = false
+-- The sweep is drawn by the icon's material. Setting the material's figures ourselves left the icon solid, so
+-- the icon is told through its own update event, which sets them the way the game does. It is the event
+-- behind UpdateCooldown: calling that one only started a cooldown the icon then counted down by itself.
+local LENGTH = 10.0
+local reports, reportedAt = 0, 0
 
-local function clock(context)
-    local collection = lookup(CLOCK)
-    assert(collection, "the icons' clock is not loaded")
-    local now = StaticFindObject("/Script/Engine.Default__KismetMaterialLibrary")
-        :GetScalarParameterValue(context, collection, FName("GameTime"))
-    if not clockSaid then
-        clockSaid = true
-        util.say(string.format("stamina: icon clock %.2f, world time %.2f", now,
-            StaticFindObject("/Script/Engine.Default__KismetSystemLibrary"):GetGameTimeInSeconds(context)))
+-- A few lines saying what the icon really has on it, for when it does not look as expected.
+local function report(sweep, share)
+    if reports >= 4 or os.clock() - reportedAt < 3 then return end
+    reports, reportedAt = reports + 1, os.clock()
+    local material, shown = sweep.IconDynamicMaterial, "?"
+    pcall(function() shown = sweep.Icon.Brush.ResourceObject:GetFullName() end)
+    if not valid(material) then
+        util.say("stamina: the icon has no material of its own; it shows " .. shown)
+        return
     end
-    return now
+    util.say(string.format("stamina: at %.0f%% the icon has start %.2f, length %.2f; material %s, shows %s",
+        share * 100, material:K2_GetScalarParameterValue(FName("CooldownStart")),
+        material:K2_GetScalarParameterValue(FName("CooldownDuration")), material:GetFullName(), shown))
 end
 
 local function fill(button, lite, share, grey)
@@ -238,14 +239,9 @@ local function fill(button, lite, share, grey)
     end
     local sweep = button.UMG_HotbarIconBasedCooldown
     if not valid(sweep) then return end
-    local material = sweep.IconDynamicMaterial
-    if not valid(material) then return end
-    local now = clock(button)
-    local done = FILL_REVERSED and share or 1 - share        -- the sweep draws what is still to come
-    material:SetScalarParameterValue(FName("CooldownDuration"), LENGTH)
-    material:SetScalarParameterValue(FName("CooldownReduction"), 0.0)
-    material:SetScalarParameterValue(FName("CooldownStart"), now - done * LENGTH)
-    material:SetScalarParameterValue(FName("UseGreyIcon"), grey and 1.0 or 0.0)
+    local left = FILL_REVERSED and share or 1 - share       -- as a cooldown: what is still to come
+    sweep:OnUpdateCooldown(LENGTH, left * LENGTH, 0.0, grey)
+    report(sweep, share)
 end
 
 local function paintButton(state, button, lite)
