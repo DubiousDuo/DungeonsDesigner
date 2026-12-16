@@ -62,6 +62,52 @@ local function rollThree()
     return "now try rolling 3 times in a row. " .. rollShow()
 end
 
+-- The cap is 1 + the level of Multi-Roll, so these work on the enchantment or keep rewriting the cap.
+local function multiRoll()
+    local found = nil
+    local pawn = util.pawn()
+    if not pawn then return nil, "no character yet" end
+    pawn.EnchantmentComponent.Enchantments:ForEach(function(_, element)
+        local one = element:get()
+        if one:IsValid() and one:GetClass():GetFName():ToString():find("MultiDodge") then found = one end
+    end)
+    if not found then return nil, "equip armor with Multi-Roll first" end
+    return found
+end
+
+local function rollLevel()
+    local enchantment, problem = multiRoll()
+    if not enchantment then return problem end
+    local was = enchantment.Level
+    change("roll", enchantment, "Level", 5)
+    return string.format("Multi-Roll level %d -> %d. Roll once, wait, then count. %s", was, enchantment.Level, rollShow())
+end
+
+local rollHeld = nil
+
+local function rollHold()
+    local set_, problem = attributes("MovementAttributeSet")
+    if not set_ then return problem end
+    local _, missing = multiRoll()
+    if missing then return missing end
+    local mine = {}
+    rollHeld = mine
+    LoopAsync(200, function()
+        if rollHeld ~= mine then return true end           -- true ends the loop
+        util.onGame(function()
+            local now = attributes("MovementAttributeSet")
+            if now and now.MaxDodgeCharges < 5 then now.MaxDodgeCharges = 5 end
+        end)
+        return false
+    end)
+    return "holding the cap at 5. Roll, wait, then count. " .. rollShow()
+end
+
+local function rollBack()
+    rollHeld = nil
+    return restore("roll")
+end
+
 -- ---- 2: damage taken ----------------------------------------------------------
 -- The game works this value out again from time to time (armor changes, for one), wiping ours. So it is
 -- held: looked at five times a second and put back, counting how often the game took it away.
@@ -172,7 +218,9 @@ function tests.page()
     return { title = "Tests", items = {
         { label = "Rolls: show", action = rollShow },
         { label = "Rolls: give 3", action = rollThree },
-        { label = "Rolls: put back", action = function() return restore("roll") end },
+        { label = "Rolls: Multi-Roll level 5", action = rollLevel },
+        { label = "Rolls: hold cap at 5", action = rollHold },
+        { label = "Rolls: put back", action = rollBack },
         { label = "Damage taken: show", action = damageShow },
         { label = "Damage taken: a tenth", action = damageTimes(0.1) },
         { label = "Damage taken: five times", action = damageTimes(5) },
