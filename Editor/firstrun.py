@@ -40,7 +40,11 @@ class Setup:
 
     def status(self):
         saved = load()
-        return dict(self.state, game=saved.get("game") or game_folder(), hasKey=bool(saved.get("key")),
+        gone = saved.get("content") and not has_files(saved["content"])
+        problem = self.state["problem"] or (f"The unpacked game files are no longer in {saved['content']}. "
+                                            "Unpack them again, or point to where they are now." if gone else None)
+        game = saved.get("game") or game_folder()
+        return dict(self.state, problem=problem, game=game, hasKey=bool(saved.get("key")),
                     into=saved.get("content") or str(OWN_FILES / "Dungeons" / "Content"))
 
     def start(self, game, key, into, have):

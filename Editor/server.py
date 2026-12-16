@@ -826,9 +826,11 @@ class Game:
                 models_of[kind] = self.model_list(tile_id, group, animations, systems, parts)
         return spawns, models_of
 
-    def here(self, group, tile_id, number=None, key=None, choice=None):
+    def here(self, group, tile_id, number=None, key=None, choice=None, mission=None):
         """What can be set in a mission map or at one of its marked areas; with a key, set it first."""
         found = self.level_for(group, tile_id)
+        if mission in missions.names(self):     # several missions can share a map: the one being looked at
+            found = (mission, self.read(missions.path(self, mission)))
         if group.lower().startswith("lobby") or not found or found[0] not in missions.names(self):
             return {"mission": None}
         level_name = found[0]
@@ -942,6 +944,18 @@ class Game:
         }
 
 
+def plain(error):
+    """What went wrong, in words for whoever is using the kit. The console keeps the technical line."""
+    if isinstance(error, FileNotFoundError) and error.filename:
+        return (f"A file is missing: {error.filename}. If it is one of the game's, unpack again from "
+                "Settings > Game files and folders.")
+    if isinstance(error, PermissionError) and error.filename:
+        return f"Windows would not let the kit use {error.filename}. Close the game and anything else using it."
+    if isinstance(error, OSError) and error.errno == 28:
+        return "The disk is full."
+    return f"Something went wrong ({type(error).__name__}: {error}). The kit's window has the details."
+
+
 class Handler(BaseHTTPRequestHandler):
     game = None
 
@@ -993,7 +1007,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send({"backup": self.game.project.backup()})
             if self.path == "/api/here":             # what can be set in a map, or at one spot
                 return self.send(self.game.here(body["group"], body["id"], body.get("region"), body.get("key"),
-                                                body.get("choice")))
+                                                body.get("choice"), body.get("mission")))
             if self.path == "/api/chest":            # which kind a chest of the map is
                 return self.send(self.game.chest(body["group"], body["id"], body["key"], body.get("kind"), "kind" in body))
             if self.path == "/api/setblocks":
@@ -1005,7 +1019,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send({"error": "not found"}, status=404)
         except Exception as e:
             print(f"error for {self.path}: {type(e).__name__}: {e}")
-            return self.send({"error": f"{type(e).__name__}: {e}"}, status=500)
+            return self.send({"error": plain(e)}, status=500)
 
     def do_GET(self):
         # Only answer to this PC's own name, so another web page can't read through us.
@@ -1047,7 +1061,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send({"error": "not found"}, status=404)
         except Exception as e:
             print(f"error for {self.path}: {type(e).__name__}: {e}")
-            return self.send({"error": f"{type(e).__name__}: {e}"}, status=500)
+            return self.send({"error": plain(e)}, status=500)
 
     def log_message(self, fmt, *args):
         if "/tex/" not in self.path and "/modeltex/" not in self.path:

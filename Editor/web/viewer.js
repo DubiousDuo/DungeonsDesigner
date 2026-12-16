@@ -431,8 +431,9 @@ async function inflate(b64) {
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'));
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
+const GONE = 'The kit stopped answering. Is its window still open? If not, run Open Viewer.bat again.';
 async function getJson(url) {
-  const reply = await fetch(url);
+  const reply = await fetch(url).catch(() => { throw new Error(GONE); });
   const body = await reply.json();
   if (body.error) throw new Error(body.error);
   return body;
@@ -2101,7 +2102,8 @@ function select(key) {
 }
 
 async function request(url, body = {}) {
-  const reply = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const reply = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    .catch(() => { throw new Error(GONE); });
   const out = await reply.json();
   if (out.error) throw new Error(out.error);
   return out;

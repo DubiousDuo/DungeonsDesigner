@@ -26,6 +26,10 @@ To change folders later: **Settings > Game files and folders**.
 
 Your changes are saved in `Projects\mod.json`. The game's own files are never changed.
 
+## Whole map
+Pick a mission in **Whole map of a mission** above the list to see its tiles joined. Click a tile's name to edit
+it there. Where the game picks tiles at random, one layout that fits is shown. Side areas are not in it.
+
 ## Undo
 - **Undo** / **Put back**: reverse changes in the editor.
 - **Put this location back as the game has it**: reset the open map.
@@ -41,5 +45,6 @@ Your changes are saved in `Projects\mod.json`. The game's own files are never ch
 - Fire blocks, piston heads, redstone wire colour and the enchanting table's book don't show in game.
 - The added fire object works in the camp only.
 - The viewer is close to the game, not identical.
-- No scripting, new maps or joining maps together.
+- No scripting, new maps or changing which tiles a mission is made of.
+- In the whole map, one tile is edited at a time: nothing can be placed or dragged across a tile edge.
 - Mobs on a single spawn spot and changed chests are new and little tested.

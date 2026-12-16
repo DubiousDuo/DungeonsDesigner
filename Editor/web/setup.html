@@ -76,5 +76,6 @@ ask('/api/setup/status').then(s => {
   if (s.hasKey) $('key').placeholder = 'Saved. Leave empty to use it again.';
   watching = s.working;
   show(s);
-});
+  if (!s.game && !s.problem) $('message').textContent = 'The game was not found by itself: put its folder in the first box.';
+}).catch(poll);
 </script>
