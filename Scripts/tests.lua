@@ -227,6 +227,40 @@ local function enchantTimes(factor)
     end
 end
 
+-- ---- 4: the out-of-breath effect --------------------------------------------
+-- What the game puts on you while a roll recharges: apply and remove it whenever we like.
+local SWEAT = "/Script/Dungeons.DodgeRechargingGameplayEffect"
+
+local function effectParts()
+    local pawn = util.pawn()
+    if not pawn then return nil, "no character yet" end
+    local class = StaticFindObject(SWEAT)
+    if not class or not class:IsValid() then return nil, "the game has no " .. SWEAT end
+    return pawn.AbilitySystem, nil, class
+end
+
+local function sweatShow()
+    local system, problem, class = effectParts()
+    if not system then return problem end
+    local moving = attributes("MovementAttributeSet")
+    return string.format("out-of-breath effects on you: %d, speed x %.3f",
+        system:GetGameplayEffectCount(class, nil, false), moving and moving.SpeedMultiplier or 0)
+end
+
+local function sweatApply()
+    local system, problem, class = effectParts()
+    if not system then return problem end
+    system:BP_ApplyGameplayEffectToSelf(class, 1.0, system:MakeEffectContext())
+    return "applied. " .. sweatShow()
+end
+
+local function sweatRemove()
+    local system, problem, class = effectParts()
+    if not system then return problem end
+    system:RemoveActiveGameplayEffectBySourceEffect(class, nil, -1)     -- every copy, whoever put it there
+    return "removed. " .. sweatShow()
+end
+
 -- ---- the menu ---------------------------------------------------------------
 function tests.page()
     return { title = "Tests", items = {
@@ -236,6 +270,9 @@ function tests.page()
         { label = "Rolls: keep 5 charges", action = rollHold(5) },
         { label = "Rolls: keep 99 charges", action = rollHold(99) },
         { label = "Rolls: put back", action = rollBack },
+        { label = "Sweat: show", action = sweatShow },
+        { label = "Sweat: apply", action = sweatApply },
+        { label = "Sweat: remove", action = sweatRemove },
         { label = "Damage taken: show", action = damageShow },
         { label = "Damage taken: a tenth", action = damageTimes(0.1) },
         { label = "Damage taken: five times", action = damageTimes(5) },
