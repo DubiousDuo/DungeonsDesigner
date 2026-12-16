@@ -9,11 +9,15 @@ local controls = { move = true, stand = true }
 
 local FORWARD, BACK, LEFT, RIGHT = "W", "S", "A", "D"
 local CLICK = "LeftMouseButton"
+local AIM_BUTTONS = { "LeftMouseButton", "RightMouseButton" }   -- melee, ranged: face the mouse while walking
+local AIM_HOLD = 0.4        -- seconds it keeps facing there after the button is let go
+local LOG_KEYS = true       -- for now: note every change in what the game says is held, to find stuck keys
 local CHARACTER_TICK = "/Game/Actors/Characters/Player/BP_PlayerCharacter.BP_PlayerCharacter_C:ReceiveTick"
 
 local clicking = false      -- we have told the game to stand still
 local turned = nil          -- the game's own bOrientRotationToMovement, while we are moving you
 local told = {}
+local aimUntil, lastHeld = 0, ""
 
 local function down(controller, name)
     return controller:IsInputKeyDown({ KeyName = FName(name) })
@@ -31,6 +35,32 @@ local function click(controller)
     if wanted then controller:StopMovement() end        -- the click may already have set off walking
 end
 
+-- The direction from you to the point on the ground under the mouse, in degrees.
+local function mouseYaw(controller, pawn)
+    local at, toward = {}, {}
+    if not controller:DeprojectMousePositionToWorld(at, toward) then return nil end
+    local from, way = at.WorldLocation or at, toward.WorldDirection or toward
+    if way.Z > -0.01 then return nil end
+    local here = pawn:K2_GetActorLocation()
+    local far = (here.Z - from.Z) / way.Z
+    return math.deg(math.atan(from.Y + way.Y * far - here.Y, from.X + way.X * far - here.X))
+end
+
+-- Walking turns you the way you walk; attacking while walking turns you to the mouse instead.
+local function face(controller, pawn)
+    if not busy(controller) then
+        for _, button in ipairs(AIM_BUTTONS) do
+            if down(controller, button) then aimUntil = os.clock() + AIM_HOLD end
+        end
+    end
+    if turned == nil then return end                    -- not walking by keys: the game aims by itself
+    local aiming = os.clock() < aimUntil
+    pawn.CharacterMovement.bOrientRotationToMovement = not aiming
+    if not aiming then return end
+    local yaw = mouseYaw(controller, pawn)
+    if yaw then pawn:K2_SetActorRotation({ Pitch = 0, Yaw = yaw, Roll = 0 }, false) end
+end
+
 local function walk(controller, pawn)
     local x, y = 0, 0
     if controls.move and not busy(controller) then
@@ -38,6 +68,13 @@ local function walk(controller, pawn)
         if down(controller, BACK) then x = x - 1 end
         if down(controller, RIGHT) then y = y + 1 end
         if down(controller, LEFT) then y = y - 1 end
+    end
+    if LOG_KEYS then
+        local held = (x > 0 and FORWARD or "") .. (x < 0 and BACK or "") .. (y > 0 and RIGHT or "") .. (y < 0 and LEFT or "")
+        if held ~= lastHeld then
+            lastHeld = held
+            util.say("controls: held " .. (held == "" and "nothing" or held))
+        end
     end
     local walking = pawn.CharacterMovement
     if x == 0 and y == 0 then
@@ -51,7 +88,6 @@ local function walk(controller, pawn)
         turned = walking.bOrientRotationToMovement
         controller:StopMovement()                       -- drop a click-to-walk that is still going
     end
-    walking.bOrientRotationToMovement = true            -- face the way you walk
     -- "forward" is up the screen: the camera's heading
     local yaw = math.rad(controller.PlayerCameraManager:GetCameraRotation().Yaw)
     local length = math.sqrt(x * x + y * y)
@@ -63,11 +99,11 @@ end
 local function step(self)
     local controller, pawn = util.controller(), util.pawn()
     if not controller or not pawn or self:get():GetAddress() ~= pawn:GetAddress() then return end
-    for name, work in pairs({ click = function() click(controller) end, walk = function() walk(controller, pawn) end }) do
-        local ok, problem = pcall(work)
-        if not ok and not told[name] then
-            told[name] = true
-            util.say("controls, " .. name .. ": " .. tostring(problem))
+    for _, part in ipairs({ { "click", click }, { "walk", walk }, { "aim", face } }) do
+        local ok, problem = pcall(part[2], controller, pawn)
+        if not ok and not told[part[1]] then
+            told[part[1]] = true
+            util.say("controls, " .. part[1] .. ": " .. tostring(problem))
         end
     end
 end
