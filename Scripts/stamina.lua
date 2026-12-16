@@ -106,7 +106,8 @@ local function stopRolls(state, pawn, moving)
         moving.DodgeSpeed = 0
     end
     if pawn:IsDodgeRolling() then
-        pawn:StopAnimMontage(nil)
+        local animation = pawn.Mesh:GetAnimInstance()
+        if valid(animation) then animation:Montage_Stop(0.0, nil) end     -- 0: no fading out of the pose
         pawn.CharacterMovement:StopMovementImmediately()
     end
 end
