@@ -18,7 +18,9 @@ local TIRED_SPEED = 0.6
 local SPRINT_KEYS = { "LeftShift", "Gamepad_LeftThumbstick" }      -- held down
 local TICK = 50             -- milliseconds
 
-local RECHARGE = "/Script/Dungeons.DodgeRechargingGameplayEffect"  -- the game's out of breath, stripped off
+-- The game puts its out-of-breath effect on after a roll, and puts it straight back if it is taken off. So it
+-- is not fought: the roll cooldown is cut to next to nothing, and with it (it is hoped) the effect.
+local SHORT_COOLDOWN = 0.05
 local DROPS = "/Game/Effects/ParticleSystems/PlayerGenericVFX/PS_SweatDrops.PS_SweatDrops"
 local OVERLAY = "DevKitStamina"
 
@@ -120,6 +122,7 @@ local function step(state)
     if state.pawn ~= pawn:GetFullName() then        -- a new level: start fresh
         state.pawn, state.written, state.drops, state.rolling = pawn:GetFullName(), nil, nil, false
         state.maxCharges = moving.MaxDodgeCharges
+        state.cooldown = moving.DodgeCooldown > 0.5 and moving.DodgeCooldown or 2.5   -- not our own, left over
     end
 
     local now = os.clock()
@@ -158,11 +161,10 @@ local function step(state)
         if moving.MaxDodgeCharges ~= most then moving.MaxDodgeCharges = most end
         if moving.DodgeCharges ~= charges then moving.DodgeCharges = charges end
     end)
-    try(state, "out of breath", function()
-        local class = StaticFindObject(RECHARGE)
-        if pawn.AbilitySystem:GetGameplayEffectCount(class, nil, false) > 0 then
-            pawn.AbilitySystem:RemoveActiveGameplayEffectBySourceEffect(class, nil, -1)
-        end
+    try(state, "cooldown", function()
+        -- exhausted, the game's own cooldown is back, so it hands no roll out between two looks
+        local wanted = state.exhausted and state.cooldown or SHORT_COOLDOWN
+        if math.abs(moving.DodgeCooldown - wanted) > 0.001 then moving.DodgeCooldown = wanted end
     end)
     try(state, "speed", function()
         setSpeed(state, moving, state.exhausted and TIRED_SPEED or sprinting and SPRINT_SPEED or 1)
@@ -200,6 +202,7 @@ local function stop()
             if state.written then setSpeed(state, moving, 1) end
             moving.MaxDodgeCharges = state.maxCharges
             moving.DodgeCharges = state.maxCharges
+            moving.DodgeCooldown = state.cooldown
         end
         sweat(state, pawn, false)
     end
