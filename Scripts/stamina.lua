@@ -285,6 +285,10 @@ local function cut(sweep, gone, now)
         if not box then return end
         box:SetRenderTranslation({ X = 0, Y = trim - down })       -- back where the icon is, less the trim
         box:GetChildAt(0):SetRenderTranslation({ X = 0, Y = -trim })
+        -- every frame: the game's clock starts again on a new map while the copy lives on, and a sweep that
+        -- starts in the future draws solid white
+        local grey = box:GetChildAt(0):GetDynamicMaterial()
+        if valid(grey) and now then grey:SetScalarParameterValue(FName("CooldownStart"), now) end
         box:SetVisibility(gone and 3 or 2)              -- 3: shown, 2: hidden
     end)
     if not ok and not ghostSaid then
