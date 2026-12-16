@@ -154,14 +154,31 @@ const effectShader = program(
 const EFFECT_KINDS = ['shadow', 'shaft', 'portal'];
 let effectMeshes = [];                      // [{vao, count, kind, buffers}]
 
-// towards the sun. The files don't keep its direction; this one was chosen to look like the game.
-const SUN_DIRECTION = [-0.45, 0.76, 0.35].map((v, i, a) => v / Math.hypot(...a));
-// The sun and sky come from the game's numbers, as Unreal would use them, trimmed to fit an in-game
-// screenshot of the camp. The haze stands in for Unreal's height fog.
-const SUN_SCALE = 0.85, SKY_SCALE = 0.85, LAMP_SCALE = 0.6 / Math.PI;  // the grid lights every side
-const NIGHT_FILL = 0.03;          // less of it where the level has its own night, or the night washes out
-const SHADE_FILL = 0.2;           // some plain light, or red wood in the camp's blue shade reads as black
-const HAZE_COLOUR = 0.22, HAZE_PER_DENSITY = 1, HAZE_MOST = 0.3;
+// What the game files don't say, or what our plain lighting needs trimmed, to look like the game. These were
+// fitted by comparing the viewer's picture with a screenshot of the camp from the same camera.
+const LOOK = {
+  sunTurn: -45, sunUp: 60,          // towards the sun, in degrees: round from east toward south, and up
+  sun: 0.5, sky: 1.05, fill: 0.05,  // strengths; fill is plain light, so shade does not go black
+  haze: 0.6, hazeColour: 0.155,     // stands in for Unreal's height fog
+  hazeBlue: 1, occlusion: 1.6,
+  exposure: 1, saturation: 1.11, contrast: 1, lift: 0.006,
+  red: 1, green: 1, blue: 0.75,     // the last colour balance
+};
+function sunDirection() {
+  const turn = LOOK.sunTurn * Math.PI / 180, up = LOOK.sunUp * Math.PI / 180;
+  return [Math.cos(up) * Math.cos(turn), Math.sin(up), Math.cos(up) * Math.sin(turn)];
+}
+// The level's own colour grading, with ours on top.
+function gradeFor(post) {
+  const all = { ...NEUTRAL_WHEELS(), ...post.wheels?.all };
+  for (const key of ['saturation', 'contrast']) all[key] = all[key].map((v, i) => i === 3 ? v * LOOK[key] : v);
+  all.gain = all.gain.map((v, i) => v * [LOOK.red, LOOK.green, LOOK.blue, 1][i]);
+  all.offset = all.offset.map((v, i) => i === 3 ? v + LOOK.lift : v);
+  return { ...post, wheels: { ...post.wheels, all } };
+}
+const LAMP_SCALE = 0.6 / Math.PI;  // the grid lights every side
+const HAZE_MOST = 0.3;
+const NIGHT_FILL = 0.03;          // less plain light where the level has its own night, or the night washes out
 const PLAIN_DAY = { sun: { color: [1, 0.9, 0.75], intensity: 8 }, sky: { color: [0.5, 0.65, 1], intensity: 1, temperature: 6500 }, fog: null };
 // Blocks that give light: how far it reaches (Minecraft's levels, 15 at most) and its colour.
 const WARM = [1, 0.6, 0.27], FIERY = [1, 0.36, 0.07], PALE = [1, 0.8, 0.52], COOL = [0.62, 0.85, 1],
@@ -339,7 +356,7 @@ function drawShadows(cut) {
     gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE);
   }
   // a box around the whole tile, seen from the sun
-  const back = SUN_DIRECTION, right = unit(cross([0, 1, 0], back)), up = cross(back, right);
+  const back = sunDirection(), right = unit(cross([0, 1, 0], back)), up = cross(back, right);
   const corners = [0, 1, 2, 3, 4, 5, 6, 7].map(n => tile.size.map((v, i) => (n >> i & 1) * v));
   const spans = [right, up, back].map(axis => { const d = corners.map(c => dot(axis, c)); return [Math.min(...d), Math.max(...d)]; });
   const rows = [right, up, back].map((axis, i) => {
@@ -390,18 +407,18 @@ function setLighting(cut) {
   }
   const level = lightSet();
   const times = (color, k) => color.map(v => v * k);
-  const sun = level.sun ? times(level.sun.color, level.sun.intensity / Math.PI * SUN_SCALE) : [0, 0, 0];
-  const ambient = times(level.sky ? level.sky.color : PLAIN_DAY.sky.color, (level.sky ? level.sky.intensity : 1) * SKY_SCALE)
-    .map(v => v + (level.own ? NIGHT_FILL : SHADE_FILL));
+  const sun = level.sun ? times(level.sun.color, level.sun.intensity / Math.PI * LOOK.sun) : [0, 0, 0];
+  const ambient = times(level.sky ? level.sky.color : PLAIN_DAY.sky.color, (level.sky ? level.sky.intensity : 1) * LOOK.sky)
+    .map(v => v + (level.own ? NIGHT_FILL : LOOK.fill));
   const fog = level.fog;
-  const haze = fog ? times(fog.color, HAZE_COLOUR) : [0, 0, 0];
+  const haze = fog ? times(fog.color, LOOK.hazeColour).map((v, i) => i === 2 ? v * LOOK.hazeBlue : v) : [0, 0, 0];
   if (on) sky = fog ? haze.map(v => v * 0.45) : [0.006, 0.007, 0.012];       // as light, like the rest
   for (const p of [blockShader, modelShader]) {
     gl.useProgram(p);
     const at = name => gl.getUniformLocation(p, name);
     gl.uniform1i(at('lit'), on ? 1 : 0);
     if (!on) continue;
-    gl.uniform3fv(at('sunDir'), SUN_DIRECTION);
+    gl.uniform3fv(at('sunDir'), sunDirection());
     gl.uniform3fv(at('sunColor'), sun);
     gl.uniform3fv(at('skyColor'), ambient);
     gl.uniform3fv(at('fogColor'), haze);
@@ -411,7 +428,7 @@ function setLighting(cut) {
     gl.uniform1f(at('sunBias'), shadow.bias);
     gl.uniform1f(at('focus'), building ? 48 : camera.distance);
     gl.uniform1f(at('fogStart'), fog ? Math.min(fog.start, 30) : 0);
-    gl.uniform1f(at('haze'), fog ? Math.min(HAZE_MOST, fog.density * HAZE_PER_DENSITY) : 0);
+    gl.uniform1f(at('haze'), fog ? Math.min(HAZE_MOST, fog.density * LOOK.haze) : 0);
   }
   return sky;
 }
@@ -947,7 +964,9 @@ function faceOf(p, value, box, face) {
     }
     const rect = opts.cap && n[1] ? opts.cap : opts.uv;            // the part of the picture this face shows
     if (rect) { u = rect[0] + u * (rect[2] - rect[0]); v = rect[1] + v * (rect[3] - rect[1]); }
-    return [at[0], at[1], at[2], u, v];
+    // a rail that climbs rises a whole block: toward the east (2), west (3), north (4) or south (5)
+    const climb = p.shape === 'rail' && [at[0], 1 - at[0], 1 - at[2], at[2]][(value & 7) - 2] || 0;
+    return [at[0], at[1] + climb, at[2], u, v];
   });
   if (p.shape === 'door' || p.shape === 'trapdoor') plainEdge(points, box, n);
   return { pic, points };
@@ -1958,9 +1977,9 @@ function draw(now = performance.now()) {
   drawParticles(m, cut);
   if (lit) {
     const look = lightSet().post || {};
-    post.finish({ on: $('postEffects').checked, grade: look, exposure: 2 ** (look.exposure || 0),
+    post.finish({ on: $('postEffects').checked, grade: gradeFor(look), exposure: LOOK.exposure * 2 ** (look.exposure || 0),
                   bloom: look.bloom ?? 0.675, threshold: look.bloomThreshold ?? -1,
-                  vignette: look.vignette ?? 0.4, occlusion: look.occlusion ?? 0.5 },
+                  vignette: look.vignette ?? 0.4, occlusion: (look.occlusion ?? 0.5) * LOOK.occlusion },
                 [Math.tan(FOV / 2) * width / height, Math.tan(FOV / 2)], NEAR);
   }
   gl.disable(gl.DEPTH_TEST);

@@ -69,6 +69,8 @@ function enterBuild(asGame = false) {
   NEAR = 0.1;
   camera.distance = 1;
   if (gameView) {
+    viewBefore.lit = $('lit').checked;
+    if (!$('lit').disabled) $('lit').checked = true;
     if (!hit) {                                          // nothing in the middle of the view: the player's start
       const at = tile.regions.find(r => r.name === 'playerstart');
       const pos = at ? at.pos.map((v, i) => v + (i === 1 ? 0 : at.size[i] / 2)) : [tile.size[0] / 2, tile.size[1], tile.size[2] / 2];
@@ -108,6 +110,7 @@ function leaveBuild() {
   NEAR = 0.5;
   applyFov();
   Object.assign(camera, viewBefore.camera);
+  if ('lit' in viewBefore) $('lit').checked = viewBefore.lit;
   $('cut').value = viewBefore.cut;
   $('cut').oninput();
   showHelp();
