@@ -1,4 +1,4 @@
--- A first stamina bar (design doc, section 4): rolling and sprinting drain it, it refills after a short rest,
+-- A first stamina bar (design doc, section 4), shown on the roll button: rolling and sprinting drain it, it refills after a short rest,
 -- and running it dry leaves you exhausted (slower, sweating, no rolls) until enough has come back.
 -- Wear Multi-Roll: without it the roll charges this works through have not been shown to do anything.
 local UEHelpers = require("UEHelpers")
@@ -58,36 +58,10 @@ local function lookup(path)
     return nil
 end
 
--- ---- the bar -----------------------------------------------------------------
+-- ---- the old text bar -----------------------------------------------------------------
 local function removeBars()
     for _, old in pairs(FindAllOf("UserWidget") or {}) do
         if old:IsValid() and old:GetFullName():find(OVERLAY, 1, true) then old:RemoveFromViewport() end
-    end
-end
-
-local function draw(state)
-    if not (valid(state.widget) and valid(state.label)) then
-        local instance = UEHelpers.GetGameInstance()
-        if not valid(instance) then return end
-        state.widget = StaticConstructObject(StaticFindObject("/Script/UMG.UserWidget"), instance,
-            FName(OVERLAY .. tostring(os.time()) .. tostring(math.random(1000000))))
-        state.widget.WidgetTree = StaticConstructObject(StaticFindObject("/Script/UMG.WidgetTree"), state.widget)
-        state.label = StaticConstructObject(StaticFindObject("/Script/UMG.TextBlock"), state.widget.WidgetTree)
-        state.widget.WidgetTree.RootWidget = state.label
-        state.label.Font.Size = 20
-        state.label:SetShadowOffset({ X = 2, Y = 2 })
-        state.label:SetShadowColorAndOpacity({ R = 0, G = 0, B = 0, A = 1 })
-        state.label:SetRenderTranslation({ X = 40, Y = 90 })
-        state.widget:AddToViewport(99)
-        state.widget:SetVisibility(3)       -- visible, lets mouse clicks through
-        state.shown = nil
-    end
-    local filled = math.floor(state.value / MAX * 40 + 0.5)
-    local text = "STAMINA " .. string.rep("|", filled) .. string.rep(".", 40 - filled)
-        .. (state.exhausted and "  EXHAUSTED" or "")
-    if text ~= state.shown then
-        state.label:SetText(FText(text))
-        state.shown = text
     end
 end
 
@@ -500,7 +474,6 @@ local function step(state)
         setSpeed(state, pawn, state.exhausted and TIRED_SPEED or sprinting and SPRINT_SPEED or 1)
     end)
     try(state, "sweat", function() sweat(state, pawn, state.exhausted) end)
-    try(state, "bar", function() draw(state) end)
     try(state, "button", function()
         findButtons(state)
         for _, one in ipairs(state.buttons or {}) do
@@ -578,7 +551,6 @@ local function stop()
         sweat(state, pawn, false)
         if moving and moving.DodgeSpeed == 0 and state.dodgeSpeed then moving.DodgeSpeed = state.dodgeSpeed end
     end
-    if valid(state.widget) then state.widget:RemoveFromViewport() end
     return "stamina off"
 end
 
