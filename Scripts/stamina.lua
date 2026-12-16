@@ -226,7 +226,7 @@ local function fill(button, lite, share, grey)
     local material = sweep.IconDynamicMaterial
     if not valid(material) then return end
     local now = StaticFindObject("/Script/Engine.Default__KismetSystemLibrary"):GetGameTimeInSeconds(button)
-    local done = FILL_REVERSED and 1 - share or share
+    local done = FILL_REVERSED and share or 1 - share        -- the sweep draws what is still to come
     material:SetScalarParameterValue(FName("CooldownDuration"), LONG)
     material:SetScalarParameterValue(FName("CooldownReduction"), 0.0)
     material:SetScalarParameterValue(FName("CooldownStart"), now - done * LONG)
