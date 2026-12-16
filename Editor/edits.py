@@ -10,6 +10,7 @@ ground it lands on goes back to where the shop stood.
 import base64
 import hashlib
 import json
+import math
 import re
 import time
 import shutil
@@ -725,15 +726,38 @@ class Project:
         fresh.replace(self.path)
 
 
+def wide(region):
+    """Whether a spawn region is an area, not a marker for one mob."""
+    return max(region["size"][0], region["size"][2]) > 2
+
+
+def markers(region, count):
+    """One-block markers spread through a spawn area, as the game marks where a single mob stands."""
+    (x, y, z), (sx, _, sz) = region["pos"], region["size"]
+    across = math.ceil(math.sqrt(count))
+    rows = math.ceil(count / across)
+    return [{**region, "size": [1, 1, 1],
+             "pos": [x + int((n % across + 0.5) * sx / across), y, z + int((n // across + 0.5) * sz / rows)]}
+            for n in range(count)]
+
+
 def spotted(tile, spots):
-    """The tile with its chosen mobs on the spawn spots: each named after the mob and tagged "fixed"."""
+    """The tile with its chosen mobs on the spawn spots: each named after the mob and tagged "fixed".
+
+    A wide area named like that would be filled with the mob, so it becomes one-block markers, as many
+    as were asked for.
+    """
     if not spots:
         return tile
     regions = list(tile.get("regions", []))
     for number, spot in spots.items():
         n = int(number)
         if n < len(regions) and regions[n].get("type") == "spawn":
-            regions[n] = {**regions[n], "name": spot["mob"], "tags": "fixed"}
+            named = {**regions[n], "name": spot["mob"], "tags": "fixed"}
+            if wide(regions[n]):
+                named, *more = markers(named, spot.get("count", 1))
+                regions.extend(more)                # after the rest, so the others keep their numbers
+            regions[n] = named
     return {**tile, "regions": regions}
 
 

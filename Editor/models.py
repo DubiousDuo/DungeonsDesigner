@@ -348,6 +348,15 @@ def mesh(pkg):
 
     if skeletal:
         materials = [-(i + 1) for i, item in enumerate(pkg.imports) if item["class"].startswith("Material")]
+        # the mesh lists its materials slot by slot near its start, which needn't be the order they are imported in
+        def listed(index):
+            at = d.find(struct.pack("<i", index), start, end)
+            return at if at >= 0 else end
+        materials.sort(key=listed)
+        bones = anim.skeleton(pkg)
+        parts = bones and len(materials) > 1 and anim.sections(pkg, len(indices), count, len(bones))
+        if parts:
+            sections = [(p["material"], p["first"], p["count"]) for p in parts]
     else:
         materials = [m.get("MaterialInterface", 0) for m in pkg.props(export).get("StaticMaterials", [])]
     return {"positions": flat, "uvs": uvs, "indices": indices, "sections": sections,
@@ -1069,7 +1078,18 @@ class Library:
             current = self.merged(parent[0], parent[0].exports[parent[1] - 1])
         return chain
 
-    def scene(self, piece, group="", world=None, numbers=None, hidden=False):
+    def folder_idle(self, mesh_path):
+        """The idle animation kept beside a mesh, for a creature whose blueprint doesn't name one."""
+        folder = self.content / mesh_path.removeprefix("/Game/").rsplit("/", 1)[0]
+        found = [f for place in (folder / "Animations", folder) if place.is_dir()
+                 for f in place.glob("*.uasset") if f.stem.lower().endswith("idle")]
+        if not found:
+            return None
+        own = mesh_path.rsplit("/", 1)[1][3:].lower().replace("_", "")           # without the "SK_"
+        best = min(found, key=lambda f: (not f.stem.lower().replace("_", "").startswith(own), len(f.stem), f.stem))
+        return "/Game/" + best.relative_to(self.content).with_suffix("").as_posix()
+
+    def scene(self, piece, group="", world=None, numbers=None, hidden=False, stand=False):
         """Everything with a model in <piece>.umap, as triangles in block units relative to the piece.
 
         Given a package and the numbers of some of its exports, only those are read (a blueprint's parts).
@@ -1139,6 +1159,8 @@ class Library:
                     idle = values.get("anim")
                     if not idle and name not in OPENING:           # some creatures' blueprints start it instead
                         idle = self.blueprint_idle(world, export)
+                    if not idle and stand:
+                        idle = self.folder_idle(path)
                     if idle and "hidden" in idle.lower():          # a chest the game has not revealed yet
                         idle = None
                     opening = name in OPENING and self.find(OPENING[name])

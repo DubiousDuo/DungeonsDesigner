@@ -1819,6 +1819,20 @@ function buildOutlines() {
   }
 }
 
+// Names that would land on one another are stacked upwards, the lowest on screen keeping its place.
+function stackLabels(named) {
+  const taken = [];
+  for (const n of named) n.span.wide ||= n.span.offsetWidth, n.span.tall ||= n.span.offsetHeight;
+  for (const n of named.sort((a, b) => b.y - a.y)) {
+    const { wide, tall } = n.span;                   // the span hangs above its point, centred on it
+    let y = n.y, hit;
+    while ((hit = taken.find(t => Math.abs(t.x - n.x) * 2 < t.wide + wide && y > t.y - t.tall && y - tall < t.y))) y = hit.y - hit.tall - 1;
+    taken.push({ x: n.x, y, wide, tall });
+    n.span.style.left = `${n.x}px`;
+    n.span.style.top = `${y}px`;
+  }
+}
+
 // ---- camera -------------------------------------------------------------
 const sub = (a, b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]];
 const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
@@ -1988,6 +2002,7 @@ function draw(now = performance.now()) {
   gl.disable(gl.DEPTH_TEST);
   gl.useProgram(lineShader);
   gl.uniformMatrix4fv(gl.getUniformLocation(lineShader, 'matrix'), false, m);
+  const named = [];
   for (const b of building ? [] : boxes) {
     const shown = $(b.kind === 'door' ? 'showDoors' : 'showRegions').checked;
     if (shown) {
@@ -2001,11 +2016,10 @@ function draw(now = performance.now()) {
     const w = at(3);
     const visible = shown && $('showLabels').checked && w > 0 && (b.kind === 'section' || (around ? w < 200 : camera.distance < 320));
     b.span.style.display = visible ? '' : 'none';
-    if (visible) {
-      b.span.style.left = `${(at(0) / w * 0.5 + 0.5) * canvas.clientWidth}px`;
-      b.span.style.top = `${(0.5 - at(1) / w * 0.5) * canvas.clientHeight}px`;
-    }
+    if (visible) named.push({ span: b.span, x: (at(0) / w * 0.5 + 0.5) * canvas.clientWidth,
+                              y: (0.5 - at(1) / w * 0.5) * canvas.clientHeight });
   }
+  stackLabels(named);
   if (building && facingArrow) drawArrows(facingArrow.at, facingArrow.ways, 0.9);
   const chosen = editing && !building && picked && thingOf(picked);
   if (chosen?.kind === 'piece') {       // over a piece: where its north side as built points now

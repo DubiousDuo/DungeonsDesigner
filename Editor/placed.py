@@ -83,7 +83,7 @@ def spots(level, tile_id, tile):
     return out
 
 
-def blueprint(library, asset, lock, hidden=False):
+def blueprint(library, asset, lock, hidden=False, stand=False):
     """The model parts of a blueprint, around its own middle. Its parents supply what it does not change."""
     parts, seen, path = [], set(), "/Game/" + asset
     with lock:
@@ -94,14 +94,14 @@ def blueprint(library, asset, lock, hidden=False):
             numbers = [n for n, e in enumerate(package.exports, 1)
                        if package.ref_name(e["class"]) in SIMPLE and e["name"] not in seen]
             seen.update(package.exports[n - 1]["name"] for n in numbers)
-            parts += library.scene(asset.rsplit("/", 1)[1], world=package, numbers=set(numbers), hidden=hidden)
+            parts += library.scene(asset.rsplit("/", 1)[1], world=package, numbers=set(numbers), hidden=hidden, stand=stand)
             default = next((e for e in package.exports if e["name"].startswith("Default__")), None)
             above = default and default["template"]
             path = package.package_of(above) if above and above < 0 else None
             if not path or not path.startswith("/Game/"):
                 break
     if not parts and not hidden:                # a chest is kept unseen until the game brings it out
-        return blueprint(library, asset, lock, True)
+        return blueprint(library, asset, lock, True, stand)
     return parts
 
 

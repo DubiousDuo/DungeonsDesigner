@@ -1,4 +1,4 @@
-"""A model of each mob that a spawn spot may bring out, standing as the game's mesh is made (no animation)."""
+"""A model of each mob that a spawn spot may bring out, standing as its idle animation begins."""
 import math
 import re
 
@@ -50,15 +50,19 @@ SHELLED = ("slime", "tropicalslime")
 SHELL = 1e-9                      # a part's "flow" this small marks it as a shell for the viewer: it doesn't move
 
 
-def _unshell(part):
-    """The part as two: what is inside, and its outer box marked to be drawn see-through."""
-    indices, at = part["indices"], part["positions"]
-    boxes = [indices[i:i + 36] for i in range(0, len(indices), 36)]     # twelve triangles to a box
-    def reach(box):
+def _unshell(parts):
+    """The parts, with the biggest box of them all marked to be drawn see-through."""
+    def boxes(part):
+        return [part["indices"][i:i + 36] for i in range(0, len(part["indices"]), 36)]   # twelve triangles to a box
+    def reach(found):
+        at, box = found[0]["positions"], found[1]
         return sum(max(at[i * 3 + a] for i in box) - min(at[i * 3 + a] for i in box) for a in range(3))
-    outer = max(boxes, key=reach)
-    inside = [i for box in boxes if box is not outer for i in box]
-    return [{**part, "indices": inside}, {**part, "indices": list(outer), "flow": SHELL}]
+    if not parts:
+        return parts
+    holder, outer = max(((part, box) for part in parts for box in boxes(part)), key=reach)
+    inside = [i for box in boxes(holder) if box != outer for i in box]
+    out = [{**p, "indices": inside} if p is holder else p for p in parts]
+    return [p for p in out if p["indices"]] + [{**holder, "indices": list(outer), "flow": SHELL}]
 
 
 def model(game, kind):
@@ -67,7 +71,7 @@ def model(game, kind):
     if kind not in made:
         asset = blueprint_of(game, kind)
         try:
-            parts = placed.blueprint(game.library, asset, game.library_lock) if asset else []
+            parts = placed.blueprint(game.library, asset, game.library_lock, stand=True) if asset else []
         except Exception:
             parts = []
         # the body only: what a mob holds is not placed in its hand here
@@ -81,7 +85,7 @@ def model(game, kind):
                        "positions": [(v - low if i % 3 == 1 else v) * scale for i, v in enumerate(p["positions"])]}
                       for p in parts]
         if kind.lower().startswith(SHELLED):
-            made[kind] = [piece for part in made[kind] for piece in _unshell(part)]
+            made[kind] = _unshell(made[kind])
     return made[kind]
 
 

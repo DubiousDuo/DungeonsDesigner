@@ -8,6 +8,7 @@ waves are written another way (bosses with several groups): those are shown and 
 """
 import copy
 
+import edits
 import placed
 
 SKIPPED = {"lobby", "menudummy"}
@@ -254,7 +255,8 @@ def here(game, level_name, tile_id, tile, spots, saved, number):
                       if placed._matches(holder["region"], tile_id, name or "?")]
     if spot_allowed(game, level, tile_id, region):
         out["spot"] = {"key": f"spot:{number}", "game": region.get("name") or None,
-                       "chosen": spots.get(str(number), {}).get("mob")}
+                       "chosen": spots.get(str(number), {}).get("mob"),
+                       "count": spots.get(str(number), {}).get("count", 1), "wide": edits.wide(region)}
     elif region.get("type") == "loot" and not out["rewards"]:
         out["note"] = ("A chance chest: the game decides while you play whether one appears and which kind. "
                        "The map only marks where. You can move the spot.")

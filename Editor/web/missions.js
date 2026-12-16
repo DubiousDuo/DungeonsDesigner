@@ -132,7 +132,11 @@ function drawHere(data, ask) {
     select.append(el('option', data.spot.game ? `the game’s: ${data.spot.game}` : 'any mob (as the game has it)', { value: '' }),
                   ...data.types.map(type => el('option', `only ${type}`, { value: type })));
     select.value = data.spot.chosen || '';
-    select.onchange = () => saver(data.spot.key)(select.value ? { mob: select.value } : null);
+    const many = document.createElement('select');              // how many, where the place is a wide area
+    for (let n = 1; n <= 12; n++) many.append(el('option', `how many: ${n}`, { value: n }));
+    many.value = data.spot.count;
+    many.style.display = data.spot.wide && data.spot.chosen ? '' : 'none';
+    select.onchange = many.onchange = () => saver(data.spot.key)(select.value ? { mob: select.value, count: +many.value } : null);
     row.append(el('span', 'Mob spawning here:'), select);
     out.push(row);
   }

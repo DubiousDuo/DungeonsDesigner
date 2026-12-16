@@ -851,7 +851,11 @@ class Game:
                     mob = (choice or {}).get("mob")
                     if mob and mob not in missions.mob_types(self):
                         raise ValueError(f"no mob called {mob}")
-                    self.project.put_spot(group, tile_id, n, mob and {"mob": mob, "pos": region["pos"]})
+                    count = (choice or {}).get("count", 1)
+                    if not isinstance(count, int) or not 1 <= count <= 12:
+                        raise ValueError("between 1 and 12 mobs")
+                    self.project.put_spot(group, tile_id, n,
+                                          mob and {"mob": mob, "pos": region["pos"], "count": count})
                 else:
                     if key.startswith("reward:"):
                         tidy = choice if choice in [asset for asset, _ in missions.CHEST_CHOICES] else None
