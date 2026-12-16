@@ -27,8 +27,8 @@ To change folders later: **Settings > Game files and folders**.
 Your changes are saved in `Projects\mod.json`. The game's own files are never changed.
 
 ## Whole map
-Pick a mission in **Whole map of a mission** above the list to see its tiles joined. Click a tile's name to edit
-it there. Where the game picks tiles at random, one layout that fits is shown. Side areas are not in it.
+Pick a mission in **Whole map of a mission** above the list to see its tiles joined. Click a tile's name in the view
+to edit it there, or pick it from the list to see it by itself. Where the game picks tiles at random, one layout that fits is shown. Side areas are not in it.
 
 ## Undo
 - **Undo** / **Put back**: reverse changes in the editor.

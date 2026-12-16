@@ -1,6 +1,7 @@
 'use strict';
 // The whole-map view. One tile of the mission is open as usual, so every tool works on it, and the other tiles are
-// drawn round it, joined at the doors. Picking another one (in the list, or by its name in the view) opens that.
+// drawn round it, joined at the doors. Clicking another one's name in the view opens that one within the map;
+// picking a tile in the list leaves the map and shows that tile alone.
 // Each tile keeps its own way up while open, so the map turns to match.
 
 let around = null;
@@ -11,12 +12,17 @@ async function listMissions() {
   pick.append(...missions.map(name => new Option(name, name)));
   pick.onchange = () => {
     if (pick.value) return openWholeMap(pick.value);
-    if (!around || loading) return;
-    around.drop();
-    around = null;
-    buildOutlines(); showList();
-    dirty = true;
+    if (around) openAlone(tile.group, tile.id);
   };
+}
+
+// One tile by itself, leaving any whole map.
+async function openAlone(group, id) {
+  if (loading) return;
+  await saving;
+  around?.drop();
+  around = null;
+  await open(group, id);
 }
 
 // One tile's reply, unpacked: the same steps open() takes.
@@ -67,7 +73,7 @@ function surroundings(layout) {
     mission: layout.name, layout, current: 0, blocks: [], models: [], at: [0, 0, 0],
     has: next => { const p = layout.tiles[self.current]; return p.id === next.id && p.group === next.group; },
     get list() {
-      return layout.tiles.map((p, n) => ({ ...p, current: n === self.current, open: () => activate(n) }));
+      return layout.tiles;
     },
     drop() { freeMeshes(self.blocks); freeMeshes(self.models); self.blocks = []; self.models = []; textures = null; others = null; },
 
@@ -206,7 +212,7 @@ async function openWholeMap(name) {
     camera.target = whole.pos.map((v, i) => v + whole.size[i] / 2);
     camera.distance = Math.max(whole.size[0], whole.size[2]) * 1.1;
     dirty = true;
-    status(`${name}: ${layout.tiles.length} tiles. Editing ${home.id}; pick another by its name.` +
+    status(`${name}: ${layout.tiles.length} tiles. Editing ${home.id}; click another name in the view to edit it, or pick from the list to see one alone.` +
            (layout.notes.length ? ` · ${layout.notes.join(' · ')}` : ''));
   } catch (error) {
     status(`Could not lay out ${name}: ${error.message}`, undefined, true);

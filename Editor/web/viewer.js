@@ -3046,7 +3046,7 @@ function showList() {
     note.textContent = ` ${t.group}`;
     button.append(t.id, note);
     button.className = tile && tile.id === t.id && tile.group === t.group ? 'on' : '';
-    button.onclick = t.open || (() => open(t.group, t.id));
+    button.onclick = () => openAlone(t.group, t.id);
     return button;
   }));
 }
