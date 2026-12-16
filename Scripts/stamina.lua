@@ -41,6 +41,22 @@ local function movement(pawn)
     return found
 end
 
+-- Looking up something the game has not loaded is slow (it cost 65 ms a look, about 15 frames a second), so
+-- what is found is kept, and what is not is only looked for again every few seconds.
+local found, missed = {}, {}
+
+local function lookup(path)
+    if valid(found[path]) then return found[path] end
+    if missed[path] and os.clock() - missed[path] < 5 then return nil end
+    local object = StaticFindObject(path)
+    if valid(object) then
+        found[path], missed[path] = object, nil
+        return object
+    end
+    missed[path] = os.clock()
+    return nil
+end
+
 -- ---- the bar -----------------------------------------------------------------
 local function removeBars()
     for _, old in pairs(FindAllOf("UserWidget") or {}) do
@@ -119,8 +135,9 @@ end
 local rollVolume = nil      -- the game's own, while the roll sound is muted
 
 local function muteRoll(on)
-    local sound = StaticFindObject(ROLL_SOUND)
-    if not valid(sound) then return end
+    if not on and not rollVolume then return end        -- never muted: nothing to look for
+    local sound = lookup(ROLL_SOUND)
+    if not sound then return end
     if on and sound.VolumeMultiplier ~= 0 then
         rollVolume = sound.VolumeMultiplier
         sound.VolumeMultiplier = 0
@@ -150,8 +167,8 @@ end
 
 local function sweat(state, pawn, on)
     if on and not valid(state.drops) then
-        local particles = StaticFindObject(DROPS)
-        if not valid(particles) then return end
+        local particles = lookup(DROPS)
+        if not particles then return end
         state.drops = StaticFindObject("/Script/Engine.Default__GameplayStatics"):SpawnEmitterAttached(
             particles, pawn.RootComponent, FName("None"), { X = 0, Y = 0, Z = 90 },
             { Pitch = 0, Yaw = 0, Roll = 0 }, { X = 1, Y = 1, Z = 1 }, 0, true, 0)
@@ -163,7 +180,13 @@ end
 
 -- Once, and on its own, so that a fault in one part leaves the rest working.
 local function try(state, name, work)
+    local before = os.clock()
     local ok, problem = pcall(work)
+    local took = (os.clock() - before) * 1000
+    if took > 15 and name ~= "step" and not state.told["slow " .. name] then
+        state.told["slow " .. name] = true
+        util.say(string.format("stamina: %s took %.0f ms", name, took))
+    end
     if not ok and not state.told[name] then
         state.told[name] = true
         util.say("stamina, " .. name .. ": " .. tostring(problem))
