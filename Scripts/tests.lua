@@ -283,6 +283,55 @@ local function sweatRemove()
     return "removed. " .. sweatShow()
 end
 
+-- ---- 5: tired, built from parts ----------------------------------------------
+-- The game's effect also stops you moving. This is only what we want of it: slower, and sweating.
+local DROPS = "/Game/Effects/ParticleSystems/PlayerGenericVFX/PS_SweatDrops.PS_SweatDrops"
+local SLOW = 0.6            -- of the game's own speed
+local tired = nil           -- { game = the game's own speed, written, drops = the particles }
+
+local function slow()
+    local moving = attributes("MovementAttributeSet")
+    if not moving or not tired then return end
+    local now = moving.SpeedMultiplier
+    if tired.written and math.abs(now - tired.written) < 0.0001 then return end
+    tired.game = now
+    moving.SpeedMultiplier = now * SLOW
+    tired.written = moving.SpeedMultiplier
+end
+
+local function tiredOff()
+    if not tired then return "not tired" end
+    local moving = attributes("MovementAttributeSet")
+    if moving and tired.written and math.abs(moving.SpeedMultiplier - tired.written) < 0.0001 then
+        moving.SpeedMultiplier = tired.game
+    end
+    if tired.drops and tired.drops:IsValid() then tired.drops:K2_DestroyComponent(tired.drops) end
+    tired = nil
+    return "rested"
+end
+
+local function tiredOn()
+    tiredOff()
+    local moving, problem, pawn = attributes("MovementAttributeSet")
+    if not moving then return problem end
+    local mine = {}
+    tired = mine
+    slow()
+    local shown, why = pcall(function()
+        local particles = StaticFindObject(DROPS)
+        assert(particles and particles:IsValid(), "the sweat particles are not loaded: roll until you sweat once")
+        mine.drops = StaticFindObject("/Script/Engine.Default__GameplayStatics"):SpawnEmitterAttached(
+            particles, pawn.RootComponent, FName("None"), { X = 0, Y = 0, Z = 90 },
+            { Pitch = 0, Yaw = 0, Roll = 0 }, { X = 1, Y = 1, Z = 1 }, 0, true, 0)
+    end)
+    LoopAsync(200, function()
+        if tired ~= mine then return true end           -- true ends the loop
+        util.onGame(slow)
+        return false
+    end)
+    return string.format("tired: speed x %.2f. %s", moving.SpeedMultiplier, shown and "" or ("no drops: " .. tostring(why)))
+end
+
 -- ---- the menu ---------------------------------------------------------------
 function tests.page()
     return { title = "Tests", items = {
@@ -296,6 +345,8 @@ function tests.page()
         { label = "Sweat: apply", action = sweatApply },
         { label = "Sweat: keep on", action = sweatKeep },
         { label = "Sweat: remove", action = sweatRemove },
+        { label = "Tired: on", action = tiredOn },
+        { label = "Tired: off", action = tiredOff },
         { label = "Damage taken: show", action = damageShow },
         { label = "Damage taken: a tenth", action = damageTimes(0.1) },
         { label = "Damage taken: five times", action = damageTimes(5) },
