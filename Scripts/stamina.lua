@@ -218,13 +218,14 @@ local buttonHooked = false
 local LENGTH = 100000.0
 local CLOCK = "/Game/UI/Materials/HotBar2/SlotBig/GameTime.GameTime"
 
--- The material only splits the icon in two in its grey mode, so the blue icon is cut off here: the panel
--- holding it clips to its own edges and is moved down, and the picture inside is moved up by as much, which
--- leaves the picture where it was with its top missing. The dark shape behind then shows through.
--- The part cut off is shown in grey by a second picture behind the blue one: the same material in its grey
--- mode. It sits in the same panel but is told to clip to its own edges only, so the cut does not take it too.
-local GHOST = "DevKitGhost"
-local ghostSaid = false
+-- The material only splits the icon in two in its grey mode, so the fill is made here. A grey copy of the icon
+-- stays behind all the time, and the blue one is cut off from the top: the panel holding it clips to its own
+-- edges and is moved down, and the picture inside is moved up by as much, which leaves the picture where it
+-- was with its top missing. The grey copy has a panel of its own, told to clip to its own edges only, so the
+-- cut does not take it too. Both lose their top few pixels, where the sweep leaves its white line.
+local WHITE_TRIM = 4        -- off the top, in the icon's own units (it is 55 tall)
+local GHOST = "DevKitBehind"
+local ghostSaid, heightSaid = false, false
 
 local function ghost(sweep, panel, icon, now)
     for i = 0, panel:GetChildrenCount() - 1 do          -- ours may be there from before a reload
@@ -233,8 +234,11 @@ local function ghost(sweep, panel, icon, now)
     end
     local material = sweep.IconDynamicMaterial
     if not (valid(material) and now) then return nil end
-    local image = StaticConstructObject(StaticFindObject("/Script/UMG.Image"), sweep.WidgetTree,
-        FName(GHOST .. tostring(math.random(1000000))))
+    local function make(class, name)
+        return StaticConstructObject(StaticFindObject(class), sweep.WidgetTree,
+            FName(name .. tostring(math.random(1000000))))
+    end
+    local box, image = make("/Script/UMG.CanvasPanel", GHOST), make("/Script/UMG.Image", GHOST .. "Image")
     image:SetBrushFromMaterial(material.Parent)
     local grey = image:GetDynamicMaterial()
     grey:CopyParameterOverrides(material)
@@ -242,45 +246,53 @@ local function ghost(sweep, panel, icon, now)
     grey:SetScalarParameterValue(FName("CooldownDuration"), 100000.0)
     grey:SetScalarParameterValue(FName("CooldownReduction"), 0.0)
     grey:SetScalarParameterValue(FName("CooldownStart"), now)
-    local slot, like = panel:AddChildToCanvas(image), icon.Slot.LayoutData
+    local inside = box:AddChildToCanvas(image)          -- stretched over the whole box
+    inside:SetAnchors({ Minimum = { X = 0, Y = 0 }, Maximum = { X = 1, Y = 1 } })
+    inside:SetOffsets({ Left = 0, Top = 0, Right = 0, Bottom = 0 })
+    local slot, like = panel:AddChildToCanvas(box), icon.Slot.LayoutData
     slot:SetAnchors({ Minimum = { X = like.Anchors.Minimum.X, Y = like.Anchors.Minimum.Y },
                       Maximum = { X = like.Anchors.Maximum.X, Y = like.Anchors.Maximum.Y } })
     slot:SetOffsets({ Left = like.Offsets.Left, Top = like.Offsets.Top,
                       Right = like.Offsets.Right, Bottom = like.Offsets.Bottom })
     slot:SetAlignment({ X = like.Alignment.X, Y = like.Alignment.Y })
     slot:SetZOrder(-1)                                  -- behind the blue one
-    image:SetClipping(2)                                -- 2: its own edges, whatever its parents clip
+    box:SetClipping(2)                                  -- 2: its own edges, whatever its parents clip
     if not ghostSaid then
         ghostSaid = true
         util.say("stamina: grey copy of the roll icon made")
     end
-    return image
+    return box
 end
 
-local heightSaid = false
-
+-- gone: the share of the blue icon to cut away, or nil to put the button back as the game has it.
 local function cut(sweep, gone, now)
     local panel, icon = sweep.WidgetTree.RootWidget, sweep.Icon
     if not (valid(panel) and valid(icon)) then return end
-    local height = 0
-    pcall(function()
-        height = StaticFindObject("/Script/UMG.Default__SlateBlueprintLibrary"):GetLocalSize(sweep:GetCachedGeometry()).Y
-    end)
-    local measured = height > 1
-    if not measured then height = icon.Brush.ImageSize.Y end
-    if not heightSaid and gone > 0 then
-        heightSaid = true
-        util.say(string.format("stamina: roll icon height %.1f (%s)", height, measured and "measured" or "from its picture"))
+    local down, trim = 0, 0
+    if gone then
+        local height = 0
+        pcall(function()
+            height = StaticFindObject("/Script/UMG.Default__SlateBlueprintLibrary"):GetLocalSize(sweep:GetCachedGeometry()).Y
+        end)
+        local measured = height > 1
+        if not measured then height = icon.Brush.ImageSize.Y end
+        if not heightSaid then
+            heightSaid = true
+            util.say(string.format("stamina: roll icon height %.1f (%s)", height,
+                measured and "measured" or "from its picture"))
+        end
+        trim = WHITE_TRIM
+        down = trim + gone * (height - trim)
     end
-    local down = gone * height
     panel:SetClipping(down > 0 and 1 or 0)              -- 1: clip to bounds, 0: as usual
     panel:SetRenderTranslation({ X = 0, Y = down })
     icon:SetRenderTranslation({ X = 0, Y = -down })
     local ok, problem = pcall(function()
-        local behind = ghost(sweep, panel, icon, now)
-        if not behind then return end
-        behind:SetRenderTranslation({ X = 0, Y = -down })
-        behind:SetVisibility(down > 0 and 3 or 2)       -- 3: shown, 2: hidden
+        local box = ghost(sweep, panel, icon, now)
+        if not box then return end
+        box:SetRenderTranslation({ X = 0, Y = trim - down })       -- back where the icon is, less the trim
+        box:GetChildAt(0):SetRenderTranslation({ X = 0, Y = -trim })
+        box:SetVisibility(gone and 3 or 2)              -- 3: shown, 2: hidden
     end)
     if not ok and not ghostSaid then
         ghostSaid = true
@@ -288,7 +300,7 @@ local function cut(sweep, gone, now)
     end
 end
 
-local function fill(button, lite, share, grey)
+local function fill(button, lite, share, off)
     if lite then
         button:SetCooldownFractionLite(FILL_REVERSED and 1 - share or share)
         return
@@ -299,17 +311,17 @@ local function fill(button, lite, share, grey)
     if not valid(material) or not collection then return end
     local now = StaticFindObject("/Script/Engine.Default__KismetMaterialLibrary")
         :GetScalarParameterValue(button, collection, FName("GameTime"))
-    cut(sweep, grey and 0 or 1 - share, now)            -- exhausted, the grey icon shows the level by itself
+    cut(sweep, not off and 1 - share or nil, now)
     local done = FILL_REVERSED and share or 1 - share       -- 0: line at the top, 1: at the bottom
     done = math.min(done, 0.999)                            -- at 1 the cooldown is over and the line goes
     material:SetScalarParameterValue(FName("CooldownDuration"), LENGTH)
     material:SetScalarParameterValue(FName("CooldownReduction"), 0.0)
     material:SetScalarParameterValue(FName("CooldownStart"), now - done * LENGTH)
-    material:SetScalarParameterValue(FName("UseGreyIcon"), grey and 1.0 or 0.0)
+    material:SetScalarParameterValue(FName("UseGreyIcon"), 0.0)     -- blue: the grey is the copy behind
 end
 
 local function paintButton(state, button, lite)
-    fill(button, lite, state.value / MAX, state.exhausted)
+    fill(button, lite, state.value / MAX)
     local counter = button.UMG_ItemSlotTextCounter
     local number = math.floor(state.value + 0.5)
     local at = button:GetAddress()
@@ -367,7 +379,7 @@ local function releaseButtons(state)
     for _, one in ipairs(state.buttons or {}) do
         local button = one.widget
         if valid(button) then
-            if not one.lite then fill(button, false, 1, false)
+            if not one.lite then fill(button, false, 1, true)
             else button:SetCooldownFractionLite(button.CooldownFraction) end
             local counter = button.UMG_ItemSlotTextCounter
             if valid(counter) and pawn then counter:SetVisualCount(pawn:NumDodgesLeft(), true) end
