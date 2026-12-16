@@ -1,0 +1,216 @@
+-- A first stamina bar (design doc, section 4): rolling and sprinting drain it, it refills after a short rest,
+-- and running it dry leaves you exhausted (slower, sweating, no rolls) until enough has come back.
+-- Wear Multi-Roll: without it the roll charges this works through have not been shown to do anything.
+local UEHelpers = require("UEHelpers")
+local util = require("util")
+
+local stamina = {}
+
+-- ---- numbers to play with ----------------------------------------------------
+local MAX = 100
+local ROLL_COST = 30
+local SPRINT_COST = 15      -- a second
+local REFILL = 25           -- a second
+local REST = 1.0            -- seconds after spending before it refills
+local RECOVERED = 40        -- exhaustion ends here
+local SPRINT_SPEED = 1.5    -- of the game's own speed
+local TIRED_SPEED = 0.6
+local SPRINT_KEYS = { "LeftShift", "Gamepad_LeftThumbstick" }      -- held down
+local TICK = 50             -- milliseconds
+
+local RECHARGE = "/Script/Dungeons.DodgeRechargingGameplayEffect"  -- the game's out of breath, stripped off
+local DROPS = "/Game/Effects/ParticleSystems/PlayerGenericVFX/PS_SweatDrops.PS_SweatDrops"
+local OVERLAY = "DevKitStamina"
+
+local run = nil             -- the state while switched on
+
+local function valid(object)
+    return object ~= nil and object:IsValid()
+end
+
+local function movement(pawn)
+    local found = nil
+    pawn.AbilitySystem.SpawnedAttributes:ForEach(function(_, element)
+        local one = element:get()
+        if one:IsValid() and one:GetClass():GetFName():ToString() == "MovementAttributeSet" then found = one end
+    end)
+    return found
+end
+
+-- ---- the bar -----------------------------------------------------------------
+local function removeBars()
+    for _, old in pairs(FindAllOf("UserWidget") or {}) do
+        if old:IsValid() and old:GetFullName():find(OVERLAY, 1, true) then old:RemoveFromViewport() end
+    end
+end
+
+local function draw(state)
+    if not (valid(state.widget) and valid(state.label)) then
+        local instance = UEHelpers.GetGameInstance()
+        if not valid(instance) then return end
+        state.widget = StaticConstructObject(StaticFindObject("/Script/UMG.UserWidget"), instance,
+            FName(OVERLAY .. tostring(os.time()) .. tostring(math.random(1000000))))
+        state.widget.WidgetTree = StaticConstructObject(StaticFindObject("/Script/UMG.WidgetTree"), state.widget)
+        state.label = StaticConstructObject(StaticFindObject("/Script/UMG.TextBlock"), state.widget.WidgetTree)
+        state.widget.WidgetTree.RootWidget = state.label
+        state.label.Font.Size = 20
+        state.label:SetShadowOffset({ X = 2, Y = 2 })
+        state.label:SetShadowColorAndOpacity({ R = 0, G = 0, B = 0, A = 1 })
+        state.label:SetRenderTranslation({ X = 40, Y = 90 })
+        state.widget:AddToViewport(99)
+        state.widget:SetVisibility(3)       -- visible, lets mouse clicks through
+        state.shown = nil
+    end
+    local filled = math.floor(state.value / MAX * 40 + 0.5)
+    local text = "STAMINA " .. string.rep("|", filled) .. string.rep(".", 40 - filled)
+        .. (state.exhausted and "  EXHAUSTED" or "")
+    if text ~= state.shown then
+        state.label:SetText(FText(text))
+        state.shown = text
+    end
+end
+
+-- ---- the parts ---------------------------------------------------------------
+local function sprintHeld()
+    local controller = UEHelpers.GetPlayerController()
+    if not valid(controller) then return false end
+    for _, name in ipairs(SPRINT_KEYS) do
+        if controller:IsInputKeyDown({ KeyName = FName(name) }) then return true end
+    end
+    return false
+end
+
+-- The game works the speed out again now and then, so remember its own figure and scale that.
+local function setSpeed(state, moving, factor)
+    local now = moving.SpeedMultiplier
+    if not state.written or math.abs(now - state.written) > 0.0001 then state.gameSpeed = now end
+    local wanted = state.gameSpeed * factor
+    if math.abs(now - wanted) > 0.0001 then moving.SpeedMultiplier = wanted end
+    state.written = moving.SpeedMultiplier
+end
+
+local function sweat(state, pawn, on)
+    if on and not valid(state.drops) then
+        local particles = StaticFindObject(DROPS)
+        if not valid(particles) then return end
+        state.drops = StaticFindObject("/Script/Engine.Default__GameplayStatics"):SpawnEmitterAttached(
+            particles, pawn.RootComponent, FName("None"), { X = 0, Y = 0, Z = 90 },
+            { Pitch = 0, Yaw = 0, Roll = 0 }, { X = 1, Y = 1, Z = 1 }, 0, true, 0)
+    elseif not on and state.drops then
+        if valid(state.drops) then state.drops:K2_DestroyComponent(state.drops) end
+        state.drops = nil
+    end
+end
+
+-- Once, and on its own, so that a fault in one part leaves the rest working.
+local function try(state, name, work)
+    local ok, problem = pcall(work)
+    if not ok and not state.told[name] then
+        state.told[name] = true
+        util.say("stamina, " .. name .. ": " .. tostring(problem))
+    end
+    return ok
+end
+
+local function step(state)
+    local pawn = util.pawn()
+    if not pawn then return end
+    local moving = movement(pawn)
+    if not moving then return end
+    if state.pawn ~= pawn:GetFullName() then        -- a new level: start fresh
+        state.pawn, state.written, state.drops, state.rolling = pawn:GetFullName(), nil, nil, false
+        state.maxCharges = moving.MaxDodgeCharges
+    end
+
+    local now = os.clock()
+    local passed = math.min(now - (state.last or now), 0.25)
+    state.last = now
+
+    local rolling = false
+    try(state, "rolls", function() rolling = pawn:IsDodgeRolling() end)
+    if rolling and not state.rolling then
+        state.value, state.spent = state.value - ROLL_COST, now
+    end
+    state.rolling = rolling
+
+    local sprinting = false
+    if not state.exhausted then
+        try(state, "sprint key", function()
+            if sprintHeld() then
+                local speed = pawn:GetVelocity()
+                sprinting = math.abs(speed.X) + math.abs(speed.Y) > 50
+            end
+        end)
+    end
+    if sprinting then
+        state.value, state.spent = state.value - SPRINT_COST * passed, now
+    elseif now - state.spent >= REST then
+        state.value = state.value + REFILL * passed
+    end
+    state.value = math.max(0, math.min(MAX, state.value))
+    if state.value <= 0 then state.exhausted = true end
+    if state.exhausted and state.value >= RECOVERED then state.exhausted = false end
+
+    -- as many rolls as the stamina left will start
+    try(state, "charges", function()
+        local charges = state.exhausted and 0 or math.ceil(state.value / ROLL_COST)
+        local most = math.ceil(MAX / ROLL_COST)
+        if moving.MaxDodgeCharges ~= most then moving.MaxDodgeCharges = most end
+        if moving.DodgeCharges ~= charges then moving.DodgeCharges = charges end
+    end)
+    try(state, "out of breath", function()
+        local class = StaticFindObject(RECHARGE)
+        if pawn.AbilitySystem:GetGameplayEffectCount(class, nil, false) > 0 then
+            pawn.AbilitySystem:RemoveActiveGameplayEffectBySourceEffect(class, nil, -1)
+        end
+    end)
+    try(state, "speed", function()
+        setSpeed(state, moving, state.exhausted and TIRED_SPEED or sprinting and SPRINT_SPEED or 1)
+    end)
+    try(state, "sweat", function() sweat(state, pawn, state.exhausted) end)
+    try(state, "bar", function() draw(state) end)
+end
+
+-- ---- on and off --------------------------------------------------------------
+local function start()
+    local state = { value = MAX, spent = 0, exhausted = false, told = {}, busy = false }
+    run = state
+    LoopAsync(TICK, function()
+        if run ~= state then return true end        -- true ends the loop
+        if not state.busy then                      -- never queue a second step behind a slow one
+            state.busy = true
+            util.onGame(function()
+                if run == state then try(state, "step", function() step(state) end) end
+                state.busy = false
+            end)
+        end
+        return false
+    end)
+    return "stamina on: roll, and hold Left Shift to sprint"
+end
+
+local function stop()
+    local state = run
+    if not state then return "stamina is off" end
+    run = nil
+    local pawn = util.pawn()
+    if pawn and state.pawn == pawn:GetFullName() then
+        local moving = movement(pawn)
+        if moving then
+            if state.written then setSpeed(state, moving, 1) end
+            moving.MaxDodgeCharges = state.maxCharges
+            moving.DodgeCharges = state.maxCharges
+        end
+        sweat(state, pawn, false)
+    end
+    if valid(state.widget) then state.widget:RemoveFromViewport() end
+    return "stamina off"
+end
+
+function stamina.toggle()
+    if run then return stop() end
+    return start()
+end
+
+util.onGame(removeBars)     -- left over from before a reload
+return stamina
