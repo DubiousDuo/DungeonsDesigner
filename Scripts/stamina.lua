@@ -96,8 +96,8 @@ end
 local kept = nil            -- { how = the kind of calculation, value }
 
 local function breath(short)
-    local effect = StaticFindObject(BREATH)
-    if not valid(effect) then return end
+    local effect = lookup(BREATH)
+    if not effect then return end
     local length = effect.DurationMagnitude
     if not kept then
         kept = { how = length.MagnitudeCalculationType, value = length.ScalableFloatMagnitude.Value }
@@ -186,7 +186,7 @@ local function try(state, name, work)
     local before = os.clock()
     local ok, problem = pcall(work)
     local took = (os.clock() - before) * 1000
-    if took > 15 and name ~= "step" and not state.told["slow " .. name] then
+    if took > 15 and name ~= "tick hook" and not state.told["slow " .. name] then
         state.told["slow " .. name] = true
         util.say(string.format("stamina: %s took %.0f ms", name, took))
     end
@@ -256,24 +256,44 @@ local function step(state)
     try(state, "bar", function() draw(state) end)
 end
 
+-- ---- what drives it ----------------------------------------------------------
+-- Your character's blueprint already runs a function every frame, so the stamina rides on that. It can only be
+-- hooked once the blueprint is loaded, which is why this waits until stamina is switched on.
+local CHARACTER_TICK = "/Game/Actors/Characters/Player/BP_PlayerCharacter.BP_PlayerCharacter_C:ReceiveTick"
+local ticking = false
+
+local function hookTick()
+    if ticking then return end
+    local ok, problem = pcall(RegisterHook, CHARACTER_TICK, function(self)
+        local state = run
+        if not state then return end
+        try(state, "tick hook", function()
+            local pawn = util.pawn()
+            if not pawn or self:get():GetAddress() ~= pawn:GetAddress() then return end     -- co-op: only yours
+            if not state.told.ticking then
+                state.told.ticking = true
+                util.say("stamina: running on the character's own tick")
+            end
+            state.ticked = os.clock()
+            try(state, "step", function() step(state) end)
+        end)
+    end)
+    ticking = ok
+    if not ok then util.say("stamina: could not hook the character's tick, using a timer: " .. tostring(problem)) end
+end
+
 -- ---- on and off --------------------------------------------------------------
 local function start()
     local state = { value = MAX, spent = 0, exhausted = false, told = {}, busy = false }
     run = state
+    util.onGame(hookTick)
+    -- the timer is only for when the game's tick is not reaching us
     LoopAsync(TICK, function()
         if run ~= state then return true end        -- true ends the loop
-        if not state.busy then                      -- never queue a second step behind a slow one
-            state.busy = true
+        if not state.busy and os.clock() - (state.ticked or 0) > 0.25 then
+            state.busy = true                       -- never queue a second step behind a slow one
             util.onGame(function()
-                if run == state then
-                    local before = os.clock()
-                    try(state, "step", function() step(state) end)
-                    local took = (os.clock() - before) * 1000
-                    if took > 15 and os.clock() - (state.warned or 0) > 5 then    -- not more than every 5 s
-                        state.warned = os.clock()
-                        util.say(string.format("stamina: one look took %.0f ms", took))
-                    end
-                end
+                if run == state then try(state, "step", function() step(state) end) end
                 state.busy = false
             end)
         end
