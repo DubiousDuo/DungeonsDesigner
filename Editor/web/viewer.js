@@ -1335,6 +1335,7 @@ function areaModels(area) {
 
 // The tile's own objects, plus those of whichever prefab is chosen in each marked area.
 function placedModels() {
+  if (tile.joined) return tile.joined;                        // the whole-map view worked these out already
   // The tile's own objects go where they were moved, and again for each copy; a removed one has [] for a place.
   const placed = [], shifted = by => ([x, y, z]) => [x + by[0], y + by[1], z + by[2]];
   const copiesOf = {};
@@ -3024,7 +3025,9 @@ $('cut').oninput = () => { $('cutValue').textContent = $('cut').value; shadow.st
 let all = [], loading = false;
 function showList() {
   const words = $('search').value.toLowerCase().split(/\s+/).filter(Boolean);
-  const found = all.filter(t => words.every(w => `${t.group} ${t.id}`.toLowerCase().includes(w)));
+  // with a whole map open and nothing searched for, the list is its tiles, in order
+  const listed = tile?.parts && !words.length ? tile.parts : all;
+  const found = listed.filter(t => words.every(w => `${t.group} ${t.id}`.toLowerCase().includes(w)));
   $('list').replaceChildren(...found.slice(0, 400).map(t => {
     const button = document.createElement('button');
     const note = document.createElement('small');
@@ -3067,6 +3070,8 @@ async function open(group, id) {
       .then(listed => listed.blocks || []).catch(() => []);      // without the list they load as they are placed
     await loadTextures(next.palette, next.stock);
     if (building) leaveBuild();
+    for (const button of EDIT_BUTTONS) $(button).disabled = false;
+    $('wholeMap').value = '';
     tile = next;
     letGo();
     picked = ghost = carrying = null;
@@ -3116,6 +3121,7 @@ async function open(group, id) {
   setMode(mode);
   applyFov();
   draw();
+  listMissions().catch(console.error);
   status(`${all.length} tiles found. Pick one on the left.` + (reply.problems.length ? ` (${reply.problems.length} files could not be read)` : ''));
   if (reply.problems.length) console.warn(reply.problems.join('\n'));
   const wanted = new URLSearchParams(location.search).get('tile') || 'lobby001';

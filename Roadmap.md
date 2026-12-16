@@ -15,7 +15,7 @@ Written 2026-12-16. "Unknown" means it has to be tried before it can be promised
 | Build mod / take it out | Works |
 | In-game developer menu (`Scripts`, UE4SS): spawn, weapons, emeralds | Exists, about 700 lines of Lua |
 | Writing scripts from the DevKit | Nothing yet |
-| Whole-map view, stitching | Nothing yet |
+| Whole-map view, stitching | A mission's way through shown joined, looking only. 33 of 54 missions show only part (tiles are not turned yet) |
 | Installing on another PC | Nothing yet |
 
 ## 1. Release 1.0

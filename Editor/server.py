@@ -38,6 +38,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))     # works with python
 import chests  # noqa: E402
 import edits  # noqa: E402
 import firstrun  # noqa: E402
+import layout  # noqa: E402
 import fixes  # noqa: E402
 import objects
 import missions  # noqa: E402
@@ -1019,8 +1020,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(self.first_run.status())
             if url.path in ("/", "/index.html"):
                 return self.send((HERE / "web" / "index.html").read_bytes(), "text/html; charset=utf-8")
-            if url.path in ("/viewer.js", "/blocks.js", "/select.js", "/missions.js", "/grade.js", "/post.js"):
+            if url.path in ("/viewer.js", "/blocks.js", "/select.js", "/missions.js", "/wholemap.js", "/grade.js", "/post.js"):
                 return self.send((HERE / "web" / url.path[1:]).read_bytes(), "text/javascript; charset=utf-8")
+            if url.path == "/api/missions":
+                return self.send({"missions": missions.names(self.game)})
+            if url.path == "/api/layout":
+                return self.send(layout.chain(self.game, query["name"]))
             if url.path == "/api/tiles":
                 return self.send(self.game.tile_list())
             if url.path == "/api/tile":
