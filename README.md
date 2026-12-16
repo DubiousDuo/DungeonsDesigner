@@ -8,7 +8,7 @@ An unofficial fan tool, not made or endorsed by Mojang or Microsoft.
 - Minecraft Dungeons (tested with the Steam version only)
 - [Python](https://www.python.org/downloads/) 3.9 or newer (made with 3.13). Tick **Add python.exe to PATH** when installing
 - About 5 GB free for the game's files
-- The game's AES key: search the web for "Minecraft Dungeons AES key"
+- Minecraft Dungeons AES key
 
 ## Start
 1. Unzip the download into a folder of its own.
