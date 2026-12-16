@@ -117,48 +117,23 @@ end
 local function cancelRoll(pawn)
     local animation = pawn.Mesh:GetAnimInstance()
     if valid(animation) then animation:Montage_Stop(0.0, nil) end     -- 0: no fading out of the pose
-    pawn.CharacterMovement:StopMovementImmediately()
+    local walking = pawn.CharacterMovement
+    if not walking:IsFalling() then walking:StopMovementImmediately() end   -- halting a fall holds you in the air
 end
 
 local function stopRolls(state, pawn, moving)
+    -- only a roll that was begun while exhausted is taken apart, and only once; one already under way when the
+    -- bar empties (the last roll, or a sprint running out during it) is left to finish
+    if state.refused then
+        cancelRoll(pawn)                    -- in case the hook below did not catch it
+        state.refused = false
+    end
     if not state.exhausted then
         if moving.DodgeSpeed == 0 then moving.DodgeSpeed = state.dodgeSpeed end
-        return
-    end
-    if moving.DodgeSpeed ~= 0 then
+    elseif moving.DodgeSpeed ~= 0 and not state.rolling then
         state.dodgeSpeed = moving.DodgeSpeed
         moving.DodgeSpeed = 0
     end
-    if pawn:IsDodgeRolling() then
-        cancelRoll(pawn)                    -- in case the hook below did not catch it
-    end
-end
-
-local rollVolume = nil      -- the game's own, while the roll sound is muted
-
-local function muteRoll(on)
-    -- Never searched for here: it is picked up as you roll (step), which is when the game surely has it.
-    local sound = found[ROLL_SOUND]
-    if not valid(sound) then
-        rollVolume = nil                -- unloaded: it comes back at the game's own volume
-        return
-    end
-    if on and sound.VolumeMultiplier ~= 0 then
-        rollVolume = sound.VolumeMultiplier
-        sound.VolumeMultiplier = 0
-    elseif not on and sound.VolumeMultiplier == 0 then
-        sound.VolumeMultiplier = rollVolume or 1
-    end
-end
-
--- ---- the parts ---------------------------------------------------------------
-local function sprintHeld()
-    local controller = util.controller()
-    if not controller then return false end
-    for _, name in ipairs(SPRINT_KEYS) do
-        if controller:IsInputKeyDown({ KeyName = FName(name) }) then return true end
-    end
-    return false
 end
 
 -- The walking speed itself is scaled, not the SpeedMultiplier attribute: speed buffs work on the attribute, and
@@ -311,6 +286,7 @@ local function step(state)
         state.value, state.spent = state.value - ROLL_COST, now
     end
     if rolling and not state.rolling then
+        state.refused = state.exhausted     -- as it was when the roll began
         missed[ROLL_SOUND] = nil        -- look now, however recently it was not there
         lookup(ROLL_SOUND)
     end
