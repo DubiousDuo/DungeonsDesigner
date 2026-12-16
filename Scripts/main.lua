@@ -5,11 +5,13 @@ local menu = require("menu")
 local spawn = require("spawn")
 local weapons = require("weapons")
 local emeralds = require("emeralds")
+local tests = require("tests")
 
 menu.setRoot({ title = "DevKit", items = {
     { label = "Spawn", page = spawn.page },
     { label = "Melee weapon", page = weapons.page },
     { label = "Emeralds", page = emeralds.page },
+    { label = "Tests", page = tests.page },
 } })
 
 local function key(name, work)
