@@ -302,21 +302,21 @@ local function cut(sweep, gone, now)
     end
 end
 
--- The white flash when a slot is used: it starts at this strength and fades. None for the roll while we draw it.
-local flashStart = nil      -- the game's own strength
+-- The white flash when a slot is used fades away over a moment. For the roll, while we draw it, it is made to
+-- fade so fast that it is gone by the next frame. (Making its starting strength nought turned it solid white.)
+local FAST = 1000.0
+local fadeSpeed = nil       -- the game's own
 
 local function noFlash(sweep, off)
-    local start = sweep.USAGE_HIGHLIGHT_START
+    local speed = sweep.USAGE_HIGHLIGHT_FADE_SPEED
     if off then
-        if flashStart and start == 0 then sweep.USAGE_HIGHLIGHT_START = flashStart end
-        return
+        if fadeSpeed and speed == FAST then sweep.USAGE_HIGHLIGHT_FADE_SPEED = fadeSpeed end
+    elseif speed ~= FAST then
+        fadeSpeed = speed
+        sweep.USAGE_HIGHLIGHT_FADE_SPEED = FAST
+        util.say(string.format("stamina: roll icon flash fade was %.2f, start %.2f", speed,
+            sweep.USAGE_HIGHLIGHT_START))
     end
-    if start ~= 0 then
-        flashStart = start
-        sweep.USAGE_HIGHLIGHT_START = 0.0
-        util.say(string.format("stamina: roll icon flash was %.2f, now off", start))
-    end
-    if sweep.UsageHighlight ~= 0 then sweep.UsageHighlight = 0.0 end     -- one already fading
 end
 
 local function fill(button, lite, share, off)
