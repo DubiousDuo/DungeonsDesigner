@@ -159,13 +159,16 @@ local function sprintHeld()
     return false
 end
 
--- The game works the speed out again now and then, so remember its own figure and scale that.
-local function setSpeed(state, moving, factor)
-    local now = moving.SpeedMultiplier
-    if not state.written or math.abs(now - state.written) > 0.0001 then state.gameSpeed = now end
+-- The walking speed itself is scaled, not the SpeedMultiplier attribute: speed buffs work on the attribute, and
+-- one of them could save a sprinting or tired figure of ours and hand it back later, leaving it stuck.
+-- If the game changes the walking speed itself, that new figure is remembered and scaled instead.
+local function setSpeed(state, pawn, factor)
+    local walking = pawn.CharacterMovement
+    local now = walking.MaxWalkSpeed
+    if not state.written or math.abs(now - state.written) > 0.01 then state.gameSpeed = now end
     local wanted = state.gameSpeed * factor
-    if math.abs(now - wanted) > 0.0001 then moving.SpeedMultiplier = wanted end
-    state.written = moving.SpeedMultiplier
+    if math.abs(now - wanted) > 0.01 then walking.MaxWalkSpeed = wanted end
+    state.written = walking.MaxWalkSpeed
 end
 
 local function sweat(state, pawn, on)
@@ -250,7 +253,7 @@ local function step(state)
     try(state, "out of breath", function() breath(true) end)
     try(state, "roll sound", function() muteRoll(state.exhausted) end)
     try(state, "speed", function()
-        setSpeed(state, moving, state.exhausted and TIRED_SPEED or sprinting and SPRINT_SPEED or 1)
+        setSpeed(state, pawn, state.exhausted and TIRED_SPEED or sprinting and SPRINT_SPEED or 1)
     end)
     try(state, "sweat", function() sweat(state, pawn, state.exhausted) end)
     try(state, "bar", function() draw(state) end)
@@ -316,7 +319,7 @@ local function stop()
     if pawn and state.pawn == pawn:GetFullName() then
         local moving = movement(pawn)
         if moving then
-            if state.written then setSpeed(state, moving, 1) end
+            if state.written then setSpeed(state, pawn, 1) end
             moving.MaxDodgeCharges = state.maxCharges
             moving.DodgeCharges = state.maxCharges
         end
