@@ -66,16 +66,135 @@ function inMap(part, pos, size) {
   return { pos: [x + part.pos[0], pos[1] + part.pos[1], z + part.pos[2]], size: [dx, size[1], dz] };
 }
 
+const nameOf = part => `${part.group}/${part.id}`;
+
 function surroundings(layout) {
-  const tiles = new Map();                                     // part number -> its tile, fetched
-  let others = null, textures = null;
+  const tiles = new Map();                                     // a tile's name -> the tile, fetched
+  const turns = new Map();                                     // "number,data,quarters" -> data after turning
+  let others = null, textures = null, drawn = new Map();       // drawn: square of the map -> its meshes
+  const home = () => layout.tiles[self.current];
+  // the tile a part of the layout shows: the open one where the map uses it twice
+  const tileOf = part => nameOf(part) === nameOf(home()) ? tile : tiles.get(nameOf(part));
+  const quartersOf = part => (part.turn - home().turn) & 3;
+  const turnedValue = (id, value, q) => q && id ? turns.get(`${id},${value},${q}`) ?? value : value;
+  const freeDrawn = pair => freeMeshes(pair);
+  // where a place of the open tile is in part "part", counted the part's way, or null
+  const within = (part, cell) => {
+    const box = seenFrom(home(), part.pos, part.size), rel = cell.map((v, k) => v - box.pos[k]);
+    if (rel.some((v, k) => v < 0 || v >= box.size[k])) return null;
+    const [x, z] = turnBoxBy(4 - quartersOf(part), [rel[0], rel[2], 1, 1], [box.size[0], box.size[2]]);
+    return [x, rel[1], z];
+  };
+  const gridIndex = cell => {                                  // a place of the open tile in the gathered box
+    if (!others) return -1;
+    const [sx, sy, sz] = others.size, [a, b, c] = cell.map((v, k) => v - self.at[k]);
+    return a >= 0 && b >= 0 && c >= 0 && a < sx && b < sy && c < sz ? (b * sz + c) * sx + a : -1;
+  };
   const self = {
-    mission: layout.name, layout, current: 0, blocks: [], models: [], at: [0, 0, 0],
+    mission: layout.name, layout, current: 0, models: [], at: [0, 0, 0],
     has: next => { const p = layout.tiles[self.current]; return p.id === next.id && p.group === next.group; },
+    get blocks() { return [...drawn.values()].flat(); },
     get list() {
       return layout.tiles;
     },
-    drop() { freeMeshes(self.blocks); freeMeshes(self.models); self.blocks = []; self.models = []; textures = null; others = null; },
+    drop() { drawn.forEach(freeDrawn); drawn.clear(); freeMeshes(self.models); self.models = []; textures = null; others = null; },
+
+    // ---- building in any tile, places given as the open tile counts them ----
+    holds: cell => layout.tiles.some((part, n) => n !== self.current && !!within(part, cell)),
+    ceiling: () => others ? self.at[1] + others.size[1] - 1 : tile.size[1] - 1,
+
+    // The block there in the other tiles, its data turned the open tile's way; null for none.
+    spot(cell) {
+      const i = gridIndex(cell);
+      if (i < 0 || !others.ids[i]) return null;
+      const id = others.ids[i], data = (others.data[i >> 1] >> (i & 1 ? 0 : 4)) & 15;
+      const owned = layout.tiles.some((part, n) => {
+        const at = n !== self.current && within(part, cell), one = at && tileOf(part);
+        return !!one && one.owner.has((at[1] * one.size[2] + at[2]) * one.size[0] + at[0]);
+      });
+      return { id, data, owned };
+    },
+
+    // The boxes to aim at there.
+    aim(cell, pastLiquid) {
+      const i = gridIndex(cell);
+      if (i < 0 || !others.ids[i]) return null;
+      const info = tile.lookup.get(others.ids[i] * 16 + ((others.data[i >> 1] >> (i & 1 ? 0 : 4)) & 15));
+      if (pastLiquid && info?.shape === 'liquid') return null;
+      return inTile(others, () => aimBoxes(...cell.map((v, k) => v - self.at[k])));
+    },
+
+    // Ask once how each of these [number, data] turns.
+    async learnTurns(pairs) {
+      let ask = [...new Map(pairs.filter(([id]) => id).map(p => [p[0] * 16 + p[1], p])).values()]
+        .filter(([id, value]) => !turns.has(`${id},${value},3`));
+      let now = ask.map(p => p[1]);
+      for (let q = 1; q < 4 && ask.length; q++) {
+        now = (await request('/api/turnblocks', { pairs: ask.map(([id], k) => [id, now[k]]) })).data;
+        ask.forEach(([id, value], k) => turns.set(`${id},${value},${q}`, now[k]));
+      }
+    },
+    // The same pairs every way round, for their pictures to be loaded.
+    turned: pairs => pairs.flatMap(([id, value]) => [0, 1, 2, 3].map(q => [id, turnedValue(id, value, q)])),
+
+    // Which tile each block of a change belongs to: [{to (null: the open one), list in that tile's own places}].
+    // It is the tile that has a block there; in empty space the open one, else the first whose box holds it.
+    async share(list) {
+      await self.learnTurns(list.map(b => [b.id, b.data]));
+      const shares = new Map();
+      let lost = 0;
+      for (const block of list) {
+        const open = inBox(block.cell);
+        let found = open && tile.ids[indexOf(block.cell)] ? { to: null, cell: block.cell, q: 0 } : null, spare = null;
+        for (const [n, part] of found ? [] : layout.tiles.entries()) {
+          const cell = n !== self.current && within(part, block.cell), one = cell && tileOf(part);
+          if (!one) continue;
+          const here = { to: one === tile ? null : one, cell, q: quartersOf(part) };
+          if (one.ids[(cell[1] * one.size[2] + cell[2]) * one.size[0] + cell[0]]) { found = here; break; }
+          spare ||= here;
+        }
+        found ||= open ? { to: null, cell: block.cell, q: 0 } : spare;
+        if (!found) { lost++; continue; }
+        if (!shares.has(found.to)) shares.set(found.to, { to: found.to, list: [] });
+        shares.get(found.to).list.push({ ...block, cell: found.cell, data: turnedValue(block.id, block.data, (4 - found.q) & 3) });
+      }
+      if (lost) toast('No tile there to build in');
+      return [...shares.values()];
+    },
+
+    // Show a changed block of "to" (null: the open tile) wherever else the map uses that tile.
+    mirror(to, [x, y, z], id, value, stale) {
+      if (!others) return;
+      const [sx, , sz] = others.size, across = Math.ceil(sx / CHUNK), along = Math.ceil(sz / CHUNK);
+      for (const [n, part] of layout.tiles.entries()) {
+        if (n === self.current || tileOf(part) !== (to || tile)) continue;
+        const box = seenFrom(home(), part.pos, part.size), q = quartersOf(part), [w, , d] = (to || tile).size;
+        const [tx, tz] = turnBoxBy(q, [x, z, 1, 1], [w, d]), cell = [box.pos[0] + tx, box.pos[1] + y, box.pos[2] + tz];
+        const i = gridIndex(cell), data = turnedValue(id, value, q);
+        if (i < 0) continue;
+        others.ids[i] = id;
+        others.data[i >> 1] = i & 1 ? (others.data[i >> 1] & 0xF0) | data : (others.data[i >> 1] & 0x0F) | (data << 4);
+        const gx = cell[0] - self.at[0], gz = cell[2] - self.at[2];
+        for (const [dx, dz] of [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+          const cx = Math.floor((gx + dx) / CHUNK), cz = Math.floor((gz + dz) / CHUNK);
+          if (cx >= 0 && cz >= 0 && cx < across && cz < along) stale.add(cz * across + cx);
+        }
+      }
+    },
+
+    // Draw those squares again.
+    async remesh(squares) {
+      if (!others) return;
+      const { size, ids, data } = others, across = Math.ceil(size[0] / CHUNK);
+      const fill = filler(size, ids, data, tile.lookup);
+      for (const n of squares) {
+        const solid = new Builder(), liquid = new Builder(), pair = [];
+        fill(solid, liquid, (n % across) * CHUNK, Math.floor(n / across) * CHUNK);
+        for (const [builder, blend] of [[solid, false], [liquid, true]]) if (builder.quads) pair.push({ ...builder.upload(), blend });
+        freeDrawn(drawn.get(n) || []);
+        drawn.set(n, pair);
+      }
+    },
 
     // What can be bumped into in the other tiles, at a place given as the open tile counts it.
     solidAt(x, y, z) {
@@ -94,19 +213,21 @@ function surroundings(layout) {
       self.drop();
       const home = layout.tiles[self.current], keep = tile, placed = [];
       // the open tile may get edited, so any copy of it kept from before is stale
-      for (const n of tiles.keys()) if (layout.tiles[n].id === home.id) tiles.delete(n);
+      tiles.delete(nameOf(home));
       for (const [n, part] of layout.tiles.entries()) {
         if (n === self.current) continue;
-        if (!tiles.has(n)) {
+        const copy = nameOf(part) === nameOf(home);              // the open tile used a second time
+        let one = copy ? null : tiles.get(nameOf(part));
+        if (!one) {
           status(`Reading ${part.id}…`, n / layout.tiles.length);
-          const one = await fetchTile(part.group, part.id);
+          one = await fetchTile(part.group, part.id);
           tile = one;                                          // applyPrefabs and placedModels work on "tile"
           applyPrefabs();
           one.shown = [...placedModels()].filter(({ model }) => model.effect !== 'particles' && model.effect !== 'light');
           tile = keep;
-          tiles.set(n, one);
+          if (!copy) tiles.set(nameOf(part), one);
         }
-        placed.push({ part, one: tiles.get(n), quarters: (part.turn - home.turn) & 3, ...seenFrom(home, part.pos, part.size) });
+        placed.push({ part, one, quarters: (part.turn - home.turn) & 3, ...seenFrom(home, part.pos, part.size) });
       }
       const low = [0, 1, 2].map(i => Math.min(0, ...placed.map(p => p.pos[i])));
       const size = [0, 1, 2].map(i => Math.max(1, ...placed.map(p => p.pos[i] + p.size[i] - low[i])));
@@ -162,18 +283,15 @@ function surroundings(layout) {
     async mesh() {
       if (!others || textures === textureArray) return;
       textures = textureArray;
-      freeMeshes(self.blocks); freeMeshes(self.models);
-      const blocks = [], { size, ids, data } = others;
-      const fill = filler(size, ids, data, tile.lookup);
-      for (let z = 0, n = 0; z < size[2]; z += CHUNK) for (let x = 0; x < size[0]; x += CHUNK, n++) {
-        const solid = new Builder(), liquid = new Builder();
-        fill(solid, liquid, x, z);
-        for (const [builder, blend] of [[solid, false], [liquid, true]]) if (builder.quads) blocks.push({ ...builder.upload(), blend });
-        if (n % 8 === 7) { status('Drawing the rest of the map…', z / size[2]); await nextFrame(); }
+      drawn.forEach(freeDrawn); drawn.clear(); freeMeshes(self.models);
+      const across = Math.ceil(others.size[0] / CHUNK), count = across * Math.ceil(others.size[2] / CHUNK);
+      for (let n = 0; n < count; n += 8) {
+        await self.remesh(Array.from({ length: Math.min(8, count - n) }, (_, k) => n + k));
+        status('Drawing the rest of the map…', n / count);
+        await nextFrame();
       }
       const groups = new Map(), movers = [];
       for (const { model, move } of others.models) await addModel(groups, movers, model, move);
-      self.blocks = blocks;
       self.models = uploadModels(groups, movers);
     },
 
@@ -224,7 +342,7 @@ async function openWholeMap(name) {
     camera.target = whole.pos.map((v, i) => v + whole.size[i] / 2);
     camera.distance = Math.max(whole.size[0], whole.size[2]) * 1.1;
     dirty = true;
-    status(`${name}: ${layout.tiles.length} tiles. Editing ${home.id}; click another name in the view to edit it, or pick from the list to see one alone.` +
+    status(`${name}: ${layout.tiles.length} tiles. Build (B) works on every tile; chests, mobs and pieces on ${home.id}, or click another name. Pick from the list to see one alone.` +
            (layout.notes.length ? ` · ${layout.notes.join(' · ')}` : ''));
   } catch (error) {
     status(`Could not lay out ${name}: ${error.message}`, undefined, true);

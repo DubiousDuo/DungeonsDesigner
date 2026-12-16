@@ -21,7 +21,18 @@ try { Object.assign(prefs, JSON.parse(localStorage.getItem('build')) || {}); } c
 
 const nibbleAt = (data, i) => (data[i >> 1] >> (i & 1 ? 0 : 4)) & 15;
 const indexOf = ([x, y, z]) => (y * tile.size[2] + z) * tile.size[0] + x;
-const inside = cell => cell.every((v, k) => v >= 0 && v < tile.size[k]);
+const inBox = cell => cell.every((v, k) => v >= 0 && v < tile.size[k]);
+const inside = cell => inBox(cell) || !!around?.holds(cell);             // a whole map is more than its open tile
+
+// The block at a place, in the open tile or in any other of a whole map: {id, data, owned by a prefab}.
+function spot(cell) {
+  if (inBox(cell)) {
+    const i = indexOf(cell);
+    if (tile.ids[i] || !around) return { id: tile.ids[i], data: nibbleAt(tile.data, i), owned: tile.owner.has(i) };
+  }
+  return around?.spot(cell) || { id: 0, data: 0, owned: false };
+}
+const infoAt = cell => { const { id, data } = spot(cell); return id ? tile.lookup.get(id * 16 + data) : null; };
 const niceName = info => info.label || (info.name || `block ${info.id}`).replace(/_/g, ' ');       // by its looks
 const fullName = info => `${niceName(info)}  (${info.name || info.id})`;                            // and the game's
 const infoOf = i => tile.ids[i] ? tile.lookup.get(tile.ids[i] * 16 + nibbleAt(tile.data, i)) : null;
@@ -248,7 +259,7 @@ function moveAcross(axis, far, sneaking) {
   return stopped;
 }
 
-const nameAt = cell => inside(cell) ? infoOf(indexOf(cell))?.name || '' : '';
+const nameAt = cell => infoAt(cell)?.name || '';
 
 // One step of a twentieth of a second, with Minecraft's own numbers for speed, drag, jumping and falling.
 function tick() {
@@ -525,7 +536,7 @@ function openInventory() {
 
 // Middle click: the block being looked at goes into the hand.
 function pickBlock(hit) {
-  const info = infoOf(hit.i);
+  const info = infoAt([hit.x, hit.y, hit.z]);
   if (!info || !blockList) return;
   const liquid = info.shape === 'liquid' && info.name.replace('flowing_', '');
   const same = b => liquid ? b.name === liquid : b.id === info.id;
@@ -599,8 +610,8 @@ function partsOf(info, cell, data) {
 function lookedAt() {
   const info = hotbar[slot], bucket = !info || info.shape === 'liquid';
   const skip = bucket ? null : i => infoOf(i)?.shape === 'liquid';
-  if (gameView) return pick(...mouseAt, Infinity, skip);          // whatever is under the cursor
-  return pick(canvas.clientWidth / 2, canvas.clientHeight / 2, prefs.reach, skip);
+  if (gameView) return pick(...mouseAt, Infinity, skip, true);    // whatever is under the cursor
+  return pick(canvas.clientWidth / 2, canvas.clientHeight / 2, prefs.reach, skip, true);
 }
 
 function setCursor(hit) {
@@ -648,7 +659,7 @@ function facingWays(info, data) {
 function setArrow(hit) {
   const info = hotbar[slot], cell = hit && info && turnable(info) ? placeCell(hit) : null;
   let next = null;
-  if (cell && isFree(indexOf(cell))) {
+  if (cell && isFree(cell)) {
     const ways = facingWays(info, dataFor(info, hit)).filter(Boolean);
     const low = ['rail', 'repeater', 'comparator'].includes(info.shape) ? 0.2 : 0.5;
     if (ways.length) next = { at: [cell[0] + 0.5, cell[1] + low, cell[2] + 0.5], ways };
@@ -660,24 +671,23 @@ function setArrow(hit) {
 
 function placeCell(hit) {
   const cell = [hit.x, hit.y, hit.z];
-  const there = infoOf(hit.i)?.shape;                             // plants and running water are placed over
-  if (there === 'cross' || (there === 'liquid' && nibbleAt(tile.data, hit.i))) return cell;
+  const there = infoAt(cell)?.shape;                              // plants and running water are placed over
+  if (there === 'cross' || (there === 'liquid' && spot(cell).data)) return cell;
   const next = cell.map((v, k) => v + hit.face[k]);
   return inside(next) ? next : null;
 }
-const isFree = i => !tile.ids[i] || ['cross', 'liquid'].includes(infoOf(i)?.shape);
+const isFree = cell => !spot(cell).id || ['cross', 'liquid'].includes(infoAt(cell)?.shape);
 
 // What to write to break the block in "cell": the other half of a door or bed goes with it.
 function broken(cell) {
-  const i = indexOf(cell), out = [{ cell, id: 0, data: 0 }];
-  if (infoOf(i)?.shape === 'door') {
-    const other = [cell[0], cell[1] + (nibbleAt(tile.data, i) & 8 ? -1 : 1), cell[2]];
-    if (inside(other) && tile.ids[indexOf(other)] === tile.ids[i]) out.push({ cell: other, id: 0, data: 0 });
+  const here = spot(cell), shape = infoAt(cell)?.shape, out = [{ cell, id: 0, data: 0 }];
+  if (shape === 'door') {
+    const other = [cell[0], cell[1] + (here.data & 8 ? -1 : 1), cell[2]];
+    if (spot(other).id === here.id) out.push({ cell: other, id: 0, data: 0 });
   }
-  if (infoOf(i)?.shape === 'bed') {
-    const value = nibbleAt(tile.data, i), way = HORIZONTAL[value & 3];
-    const other = cell.map((v, k) => v + way[k] * (value & 8 ? -1 : 1));
-    if (inside(other) && tile.ids[indexOf(other)] === tile.ids[i]) out.push({ cell: other, id: 0, data: 0 });
+  if (shape === 'bed') {
+    const way = HORIZONTAL[here.data & 3], other = cell.map((v, k) => v + way[k] * (here.data & 8 ? -1 : 1));
+    if (spot(other).id === here.id) out.push({ cell: other, id: 0, data: 0 });
   }
   return out;
 }
@@ -719,9 +729,9 @@ async function use(button) {
   }
   if (!held.has(binds.sneak) && work(hit)) return;               // sneak to build against it instead
   const info = hotbar[slot], cell = info && placeCell(hit);
-  if (!cell || !isFree(indexOf(cell))) return;
+  if (!cell || !isFree(cell)) return;
   const parts = partsOf(info, cell, dataFor(info, hit));
-  if (parts.some(p => !inside(p.cell) || !isFree(indexOf(p.cell)) || inTheWay(p.cell, p.info.shape, p.data))) return;
+  if (parts.some(p => !inside(p.cell) || !isFree(p.cell) || inTheWay(p.cell, p.info.shape, p.data))) return;
   for (const p of parts) await ensureKind(p.info, p.data);
   lastCell = cell;
   lastUsed = 'place';
@@ -730,11 +740,11 @@ async function use(button) {
 
 // Right-clicking a lever or button flips it, and a repeater steps through its delays.
 function work(hit) {
-  const info = infoOf(hit.i);
+  const cell = [hit.x, hit.y, hit.z], info = infoAt(cell);
   if (!info || !/^lever$|_button$|_repeater$/.test(info.name)) return false;
-  if (tile.owner.has(hit.i)) { toast(PREFAB_WARNING.replace('broken', 'changed'), true); return true; }
-  const data = nibbleAt(tile.data, hit.i), repeater = /_repeater$/.test(info.name);
-  editCells([{ cell: [hit.x, hit.y, hit.z], id: info.id, data: repeater ? (data + 4) & 15 : data ^ 8 }]);
+  const { data, owned } = spot(cell), repeater = /_repeater$/.test(info.name);
+  if (owned) { toast(PREFAB_WARNING.replace('broken', 'changed'), true); return true; }
+  editCells([{ cell, id: info.id, data: repeater ? (data + 4) & 15 : data ^ 8 }]);
   toast(repeater ? `Delay ${((data >> 2) + 1) % 4 + 1}` : `${niceName(info)}: ${data & 8 ? 'off' : 'on'}`);
   return true;
 }
@@ -752,9 +762,9 @@ async function fillBox() {
   if (place) await ensureKind(info, data);
   const list = [];
   for (let y = low[1]; y <= high[1]; y++) for (let z = low[2]; z <= high[2]; z++) for (let x = low[0]; x <= high[0]; x++) {
-    const cell = [x, y, z], i = indexOf(cell);
-    if (!place) { if (tile.ids[i]) list.push(...broken(cell)); }
-    else if (isFree(i) && !inTheWay(cell, info.shape, data)) {
+    const cell = [x, y, z];
+    if (!place) { if (spot(cell).id) list.push(...broken(cell)); }
+    else if (inside(cell) && isFree(cell) && !inTheWay(cell, info.shape, data)) {
       list.push({ cell, id: info.id, data, join: info.shape === 'rail' && !railChoice(info) });
     }
   }
@@ -763,11 +773,22 @@ async function fillBox() {
 }
 
 // ---- making the change -----------------------------------------------------
-async function editCells(list) {
+// Run "work" with another tile of a whole map in the open one's place, so the block rules act on it. Null is the
+// open tile itself. "work" must not wait for anything.
+function inTile(other, work) {
+  if (!other) return work();
+  const open = tile;
+  tile = { ...other, lookup: open.lookup, palette: open.palette };
+  try { return work(); } finally { tile = open; }
+}
+
+// The blocks that "list", given in the open tile's own places, changes there: rails, water and redstone included.
+function changesFor(list) {
   const changes = new Map();                    // block index -> [number, data]
   const rails = [];                             // rails laid, to be joined to their neighbours
   let owned = false;
   for (const { cell, id, data, join } of list) {
+    if (!inBox(cell)) continue;
     const i = indexOf(cell);
     if (tile.owner.has(i)) owned = true;
     else if (!changes.has(i)) {
@@ -780,14 +801,27 @@ async function editCells(list) {
   const kinds = kindsById();
   joinRails(changes, rails, kinds);
   power(changes, kinds);
-  await settledKinds(changes, kinds);
-  const cells = [], [sx, , sz] = tile.size;
-  for (const [i, [id, data]] of changes) {
-    const before = [tile.baseIds[i], nibbleAt(tile.baseData, i)];
-    if (before[0] === id && before[1] === data) continue;
-    const key = `${i % sx},${Math.floor(i / (sx * sz))},${Math.floor(i / sx) % sz}`;
-    cells.push({ i, key, before, after: [id, data], had: tile.edited[key] });
-  }
+  return changes;
+}
+
+async function editCells(list) {
+  // in a whole map each block goes to the tile it lands in, counted that tile's way round
+  const shares = around ? await around.share(list) : [{ to: null, list }];
+  const made = shares.map(({ to, list }) => ({ to, changes: inTile(to, () => changesFor(list)) }));
+  const pairs = made.flatMap(({ to, changes }) => inTile(to, () =>
+    [...changes].flatMap(([i, after]) => [[tile.ids[i], nibbleAt(tile.data, i)], after])));
+  if (around) await around.learnTurns(pairs);
+  await settledKinds(new Map((around ? around.turned(pairs) : pairs).map((pair, n) => [n, pair])), kindsById());
+  const cells = made.flatMap(({ to, changes }) => inTile(to, () => {
+    const out = [], [sx, , sz] = tile.size;
+    for (const [i, [id, data]] of changes) {
+      const before = [tile.baseIds[i], nibbleAt(tile.baseData, i)];
+      if (before[0] === id && before[1] === data) continue;
+      const key = `${i % sx},${Math.floor(i / (sx * sz))},${Math.floor(i / sx) % sz}`;
+      out.push({ to, i, key, before, after: [id, data], had: tile.edited[key] });
+    }
+    return out;
+  }));
   if (!cells.length) return;
   const change = { cells };
   past.push(change);
@@ -1021,35 +1055,40 @@ function flow(changes) {
 
 // Make a block change, or take it back. Only the squares of the map it touches are drawn again.
 async function applyCells({ cells }, back) {
-  const edited = { ...tile.edited }, [sx, , sz] = tile.size, across = Math.ceil(sx / CHUNK), stale = new Set();
+  const stale = new Set(), farStale = new Set(), touched = new Set();
   const write = (ids, data, i, id, value) => {
     const half = i >> 1;
     ids[i] = id;
     data[half] = i & 1 ? (data[half] & 0xF0) | value : (data[half] & 0x0F) | (value << 4);
   };
   for (const c of cells) {
+    const target = c.to || tile, [sx, , sz] = target.size, across = Math.ceil(sx / CHUNK);
     const [id, value] = back ? c.before : c.after;
-    write(tile.baseIds, tile.baseData, c.i, id, value);
-    write(tile.ids, tile.data, c.i, id, value);
+    write(target.baseIds, target.baseData, c.i, id, value);
+    write(target.ids, target.data, c.i, id, value);
     const x = c.i % sx, z = Math.floor(c.i / sx) % sz;
-    for (const [nx, nz] of [[x, z], [x - 1, z], [x + 1, z], [x, z - 1], [x, z + 1], [x - 1, z - 1], [x + 1, z - 1], [x - 1, z + 1], [x + 1, z + 1]]) {
-      if (nx >= 0 && nz >= 0 && nx < sx && nz < sz) stale.add(Math.floor(nz / CHUNK) * across + Math.floor(nx / CHUNK));
+    if (!c.to) {
+      for (const [nx, nz] of [[x, z], [x - 1, z], [x + 1, z], [x, z - 1], [x, z + 1], [x - 1, z - 1], [x + 1, z - 1], [x - 1, z + 1], [x + 1, z + 1]]) {
+        if (nx >= 0 && nz >= 0 && nx < sx && nz < sz) stale.add(Math.floor(nz / CHUNK) * across + Math.floor(nx / CHUNK));
+      }
     }
+    around?.mirror(c.to, [x, Math.floor(c.i / (sx * sz)), z], id, value, farStale);
+    if (!touched.has(target)) { target.edited = { ...target.edited }; touched.add(target); }
     const entry = back ? c.had : c.after;
-    if (entry) edited[c.key] = entry; else delete edited[c.key];
+    if (entry) target.edited[c.key] = entry; else delete target.edited[c.key];
   }
-  tile.edited = edited;
-  saveBlocks();
+  touched.forEach(saveBlocks);
   loading = true;
   try {
     await buildMesh([...stale]);
+    if (farStale.size) await around.remesh(farStale);
     lampsStale = shadow.stale = dirty = true;
   } finally { loading = false; }
   showPicked();
 }
 
-function saveBlocks() {
-  const body = { group: tile.group, id: tile.id, blocks: tile.edited };
+function saveBlocks(target) {
+  const body = { group: target.group, id: target.id, blocks: target.edited };
   saving = saving.then(() => request('/api/setblocks', body))
     .catch(error => status(`Could not save the blocks: ${error.message}`, undefined, true));
 }

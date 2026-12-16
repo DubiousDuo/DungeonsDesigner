@@ -2705,7 +2705,8 @@ function strike(eye, dir, box, cell) {
 }
 
 // The first block the line through a point of the view meets. "skip" names blocks to look straight through.
-function pick(px, py, reach = Infinity, skip = null) {
+// "wide" also meets the blocks of the other tiles in a whole map; such a hit has no index, only its cell.
+function pick(px, py, reach = Infinity, skip = null, wide = false) {
   const [sx, sy, sz] = tile.size;
   const { eye, dir } = ray(px, py);
   const cell = eye.map(Math.floor);
@@ -2716,13 +2717,16 @@ function pick(px, py, reach = Infinity, skip = null) {
   let along = 0;                                    // how far along the line this cell starts
   for (let n = 0; n < 4000 && along <= reach; n++) {
     const [x, y, z] = cell;
-    if (x >= 0 && y >= 0 && z >= 0 && x < sx && y < Math.min(sy, cut) && z < sz) {
-      const i = (y * sz + z) * sx + x;
-      if (tile.ids[i] && !skip?.(i)) {
-        const boxes = aimBoxes(x, y, z);
-        const met = boxes.map(box => strike(eye, dir, box, cell)).filter(Boolean).sort((a, b) => a.along - b.along)[0];
-        if (met && met.along <= reach) return { x, y, z, i, face: met.face, point: eye.map((v, k) => v + dir[k] * met.along), boxes };
-      }
+    const open = x >= 0 && y >= 0 && z >= 0 && x < sx && y < sy && z < sz;
+    const i = open ? (y * sz + z) * sx + x : -1;
+    let boxes = null;
+    if (y < cut) {
+      if (open && tile.ids[i]) boxes = skip?.(i) ? null : aimBoxes(x, y, z);
+      else if (wide) boxes = around?.aim([x, y, z], !!skip);
+    }
+    const met = boxes?.map(box => strike(eye, dir, box, cell)).filter(Boolean).sort((a, b) => a.along - b.along)[0];
+    if (met && met.along <= reach) {
+      return { x, y, z, i: open && tile.ids[i] ? i : -1, face: met.face, point: eye.map((v, k) => v + dir[k] * met.along), boxes };
     }
     const axis = side[0] < side[1] ? (side[0] < side[2] ? 0 : 2) : (side[1] < side[2] ? 1 : 2);
     along = side[axis];

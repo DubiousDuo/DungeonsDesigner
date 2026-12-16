@@ -30,7 +30,9 @@ function drawBox() {
 // The block looked at, or with nothing there, the one the player's feet are in.
 const aimedCell = () => {
   const hit = lookedAt();
-  return hit ? [hit.x, hit.y, hit.z] : player.pos.map((v, k) => Math.max(0, Math.min(tile.size[k] - 1, Math.floor(v))));
+  if (hit) return [hit.x, hit.y, hit.z];
+  const feet = player.pos.map(Math.floor);
+  return inside(feet) ? feet : feet.map((v, k) => Math.max(0, Math.min(tile.size[k] - 1, v)));
 };
 
 function setCorner(which) {
@@ -49,7 +51,7 @@ function taller(by) {
   if (!selection.b) selection.b = selection.a.slice();
   const top = selection.b[1] >= selection.a[1] ? selection.b : selection.a;
   const other = top === selection.b ? selection.a : selection.b;
-  top[1] = Math.max(other[1], Math.min(tile.size[1] - 1, top[1] + by));
+  top[1] = Math.max(other[1], Math.min(around ? around.ceiling() : tile.size[1] - 1, top[1] + by));
   drawBox();
   toast(sizeName(selected().size));
 }
@@ -80,9 +82,9 @@ function copySelection(quiet = false) {
   if (!box) return false;
   const ids = new Uint16Array(volume(box.size)), data = new Uint8Array(ids.length);
   eachCell(box, (cell, n) => {
-    const i = indexOf(cell);
-    ids[n] = tile.ids[i];
-    data[n] = tile.ids[i] ? nibbleAt(tile.data, i) : 0;
+    const here = spot(cell);
+    ids[n] = here.id;
+    data[n] = here.id ? here.data : 0;
   });
   clipboard = { size: box.size.slice(), ids, data };
   if (!quiet) toast(`Copied ${sizeName(box.size)} · ${keyName(binds.paste)} to paste`);
@@ -93,7 +95,7 @@ function eraseSelection() {
   const box = workable();
   if (!box || loading) return;
   const list = [];
-  eachCell(box, cell => { if (tile.ids[indexOf(cell)]) list.push(...broken(cell)); });
+  eachCell(box, cell => { if (spot(cell).id) list.push(...broken(cell)); });
   if (list.length) editCells(list);
   toast(`Cleared ${sizeName(box.size)}`);
 }
