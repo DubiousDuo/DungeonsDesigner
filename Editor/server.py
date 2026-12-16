@@ -165,6 +165,9 @@ class Game:
 
     def describe(self, pack, block, data):
         info = self.shaped(pack, block, data)
+        # Paths stand 15/16 high: their side pictures leave the top row empty.
+        if info["shape"] == "cube" and "_path_side" in str((info["faces"] or [None] * 3)[2]):
+            info["shape"] = "path"
         info["label"] = self.namer.label(info["name"], info["faces"])
         if info["name"] == "cocoa":
             info["label"] = ("cocoa (young)", "cocoa (growing)", "cocoa (ripe)", "cocoa")[data >> 2 & 3]

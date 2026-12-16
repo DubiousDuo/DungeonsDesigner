@@ -317,7 +317,7 @@ function buildLampGrid() {
     let kind = known[key];
     if (kind === undefined) {
       const p = tile.lookup.get(key);
-      kind = known[key] = p ? { full: (p.shape === 'cube' || p.shape === 'log') && !SEE_THROUGH.test(p.name || ''), glow: glowOf(p.name) } : null;
+      kind = known[key] = p ? { full: ['cube', 'log', 'path'].includes(p.shape) && !SEE_THROUGH.test(p.name || ''), glow: glowOf(p.name) } : null;
     }
     if (!kind) continue;
     if (kind.full) { solid[i] = 1; out[spot(i) * 4 + 3] = 255; }              // how crowded: full blocks
@@ -584,7 +584,7 @@ function tinted(picture, colour) {
 // The ways a wire runs: for north, east, south and west, null, 'flat', or 'up' the side of the block there.
 const SIDEWAYS = [[0, -1], [1, 0], [0, 1], [-1, 0]];
 const TAKES_WIRE = /^(redstone_torch|unlit_redstone_torch|redstone_block|lever|detector_rail|\w*_button|\w*pressure_plate|\w*comparator)$/;
-const isSolid = p => !!p && (p.shape === 'cube' || p.shape === 'log') && !SEE_THROUGH.test(p.name || '');
+const isSolid = p => !!p && ['cube', 'log', 'path'].includes(p.shape) && !SEE_THROUGH.test(p.name || '');
 function wireArms(x, y, z, look) {                        // look(x, y, z): the block there, if any
   const roof = isSolid(look(x, y + 1, z));
   return SIDEWAYS.map(([dx, dz], way) => {
@@ -818,6 +818,7 @@ function shapeBoxes(shape, data, joins) {
         : [mine, both(half(turn.way), half((data & 3) ^ 1))];
       return [data & 4 ? [0,0.5,0,1,1,1] : [0,0,0,1,0.5,1], ...high.map(([x0, z0, x1, z1]) => [x0,y0,z0,x1,y1,z1])];
     }
+    case 'path': return slabOf(0, 15);
     case 'flat': return [[0,0,0,1,0.08,1]];
     case 'snow': return [[0,0,0,1,((data & 7) + 1) / 8,1]];
     case 'anvil': {
@@ -1036,7 +1037,7 @@ function filler([sx, sy, sz], ids, data, lookup) {
     if (nx < 0 || nz < 0 || nx >= sx || nz >= sz) return false;
     const j = (y * sz + nz) * sx + nx, p = infoAt(j);
     if (!p) return false;
-    if (hides(j)) return true;
+    if (hides(j) || p.shape === 'path') return true;
     return shape === 'pane' ? p.shape === 'pane' || /glass/.test(p.name || '') : ['fence', 'wall', 'gate'].includes(p.shape);
   });
   const kindOf = j => { const p = infoAt(j); return p?.shape === 'liquid' ? (/water/.test(p.name) ? 'water' : 'lava') : null; };
@@ -1221,6 +1222,8 @@ function filler([sx, sy, sz], ids, data, lookup) {
             const inside = nx >= 0 && ny >= 0 && nz >= 0 && nx < sx && ny < sy && nz < sz;
             const j = (ny * sz + nz) * sx + nx;
             if (edge && inside && hides(j)) continue;
+            // A path is a sixteenth short: it covers what is under it, and the sides of other paths.
+            if (edge && inside && dy !== -1 && (dy === 1 || p.shape === 'path') && infoAt(j)?.shape === 'path') continue;
             if (dy === -1 && y === 0) continue;
             const drawn = faceOf(p, facing, box, face);
             if (drawn) out.quad(drawn.points, x, y, z, p.layers[drawn.pic], lit ? 2 + face.shade : face.shade);
@@ -2632,7 +2635,7 @@ function aimBoxes(x, y, z) {
   const joins = ['fence', 'wall', 'pane'].includes(p.shape) ? SIDES.map(([dx, dz]) => {
     if (x + dx < 0 || z + dz < 0 || x + dx >= sx || z + dz >= sz) return false;
     const q = infoAt((y * sz + z + dz) * sx + x + dx);
-    return !!q && (['cube', 'log'].includes(q.shape) || (p.shape === 'pane' ? q.shape === 'pane' : ['fence', 'wall', 'gate'].includes(q.shape)));
+    return !!q && (['cube', 'log', 'path'].includes(q.shape) || (p.shape === 'pane' ? q.shape === 'pane' : ['fence', 'wall', 'gate'].includes(q.shape)));
   }) : null;
   const value = valueAt(i), facing = p.shape === 'door' && value & 8 && y > 0 ? valueAt(i - sx * sz) & 7 : value;
   return shapeBoxes(p.shape, facing, p.shape === 'stairs' ? stairCornerAt(x, y, z, value) : joins);
