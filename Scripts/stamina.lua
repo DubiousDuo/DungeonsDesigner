@@ -360,6 +360,30 @@ local function hookButton()
         if not hooked then util.say("stamina: could not hook " .. name .. "'s counter: " .. tostring(why)) end
     end
     if not ok then util.say("stamina: could not hook the roll button: " .. tostring(problem)) end
+    -- A roll spends a charge, and the game starts drawing its recharge on the icon: draw ours straight back.
+    -- (Every hotbar slot shares this function, so only the roll buttons' own icons are touched.)
+    local hooked, why = pcall(RegisterHook,
+        "/Game/UI/Hotbar2/SlotIndent/UMG_HotbarIconBasedCooldown.UMG_HotbarIconBasedCooldown_C:OnUpdateCooldown",
+        function(self)
+            local state = run
+            if not state then return end
+            try(state, "roll recharge", function()
+                local drawn = self:get():GetAddress()
+                for _, one in ipairs(state.buttons or {}) do
+                    if not one.lite and valid(one.widget) then
+                        local sweep = one.widget.UMG_HotbarIconBasedCooldown
+                        if valid(sweep) and sweep:GetAddress() == drawn then
+                            fill(one.widget, false, state.value / MAX)
+                            if not state.told.recharge then
+                                state.told.recharge = true
+                                util.say("stamina: repainted over the game's roll recharge")
+                            end
+                        end
+                    end
+                end
+            end)
+        end)
+    if not hooked then util.say("stamina: could not hook the roll recharge: " .. tostring(why)) end
 end
 
 -- The buttons are also looked for and drawn from here. None of them names a character (which is why the first
