@@ -32,7 +32,7 @@ to edit it there, or pick it from the list to see it by itself. Where the game p
 
 ## In-game view
 **In-game view** shows the map from the game's camera, with its bar along the bottom. Walk with the movement
-keys. Left click breaks the block under the cursor, right click places one, E picks blocks, B leaves.
+keys. Left click breaks the block under the cursor, right click places one, E picks blocks, the wheel zooms, B leaves.
 
 ## Undo
 - **Undo** / **Put back**: reverse changes in the editor.

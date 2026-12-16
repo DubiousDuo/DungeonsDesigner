@@ -39,7 +39,7 @@ function toast(text, warning = false) {
 // ---- going in and out ----------------------------------------------------
 // The second way of building: from the game's own camera, walking with a free mouse (ingame.js).
 let gameView = false, mouseAt = [0, 0];
-const GAME_CAMERA = { yaw: Math.PI * 5 / 4, pitch: 0.95, distance: 35, fov: 40 };
+const GAME_CAMERA = { yaw: Math.PI * 5 / 4, pitch: 0.95, distance: 20, fov: 40 };
 
 function enterBuild(asGame = false) {
   if (building || !tile || loading) return;
@@ -74,7 +74,7 @@ function enterBuild(asGame = false) {
       while (pos[1] < tile.size[1] && blocked(pos)) pos[1]++;
       Object.assign(player, { pos, was: pos.slice(), flying: false });
     }
-    Object.assign(camera, { yaw: GAME_CAMERA.yaw, pitch: GAME_CAMERA.pitch, distance: GAME_CAMERA.distance });
+    Object.assign(camera, { yaw: GAME_CAMERA.yaw, pitch: GAME_CAMERA.pitch, distance: +localStorage.getItem('gameZoom') || GAME_CAMERA.distance });
     FOV = GAME_CAMERA.fov * Math.PI / 180;
     NEAR = 0.5;
     showGameHud();
@@ -366,7 +366,7 @@ function buildStep(seconds) {
   if (heldButton !== null && !inMenu() && performance.now() - lastUse >= REPEAT_MS) use(heldButton);
   const info = hotbar[slot];
   $('hudInfo').textContent = gameView
-    ? `In-game view · walk as usual · left click breaks, right click places · E: blocks · B: leave · ${info ? niceName(info) : 'empty hand'}`
+    ? `In-game view · walk as usual · left click breaks, right click places · wheel: zoom · E: blocks · B: leave · ${info ? niceName(info) : 'empty hand'}`
     : `${player.flying ? 'Flying' : 'Walking'} · speed ${SPEEDS[prefs.speed]}× · ${info ? niceName(info) : 'empty hand'}`;
 }
 
@@ -1136,6 +1136,12 @@ addEventListener('wheel', e => {
   if (!building || e.target !== canvas) return;
   e.preventDefault();
   e.stopPropagation();
+  if (gameView) {                                              // the wheel moves the camera in and out
+    camera.distance = Math.min(60, Math.max(8, Math.round(camera.distance) + Math.sign(e.deltaY) * 2));
+    localStorage.setItem('gameZoom', camera.distance);
+    placeCamera();
+    return toast(`Camera distance ${camera.distance}`);
+  }
   if (e.ctrlKey && !held.has(binds.forward)) changeSpeed(e.deltaY > 0 ? -1 : 1);       // not while sprinting
   else takeSlot(slot + (e.deltaY > 0 ? 1 : -1));
 }, { capture: true, passive: false });
