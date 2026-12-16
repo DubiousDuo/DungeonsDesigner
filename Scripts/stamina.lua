@@ -96,6 +96,12 @@ end
 
 -- Neither roll charges nor the game's own CanDodge stopped a roll from the button. So an exhausted roll is let
 -- start and then taken apart: no roll speed, and the animation and movement stopped as soon as it begins.
+local function cancelRoll(pawn)
+    local animation = pawn.Mesh:GetAnimInstance()
+    if valid(animation) then animation:Montage_Stop(0.0, nil) end     -- 0: no fading out of the pose
+    pawn.CharacterMovement:StopMovementImmediately()
+end
+
 local function stopRolls(state, pawn, moving)
     if not state.exhausted then
         if moving.DodgeSpeed == 0 then moving.DodgeSpeed = state.dodgeSpeed end
@@ -106,9 +112,7 @@ local function stopRolls(state, pawn, moving)
         moving.DodgeSpeed = 0
     end
     if pawn:IsDodgeRolling() then
-        local animation = pawn.Mesh:GetAnimInstance()
-        if valid(animation) then animation:Montage_Stop(0.0, nil) end     -- 0: no fading out of the pose
-        pawn.CharacterMovement:StopMovementImmediately()
+        cancelRoll(pawn)                    -- in case the hook below did not catch it
     end
 end
 
@@ -265,6 +269,26 @@ function stamina.toggle()
     if run then return stop() end
     return start()
 end
+
+-- Cancel an exhausted roll the moment it begins, not at the next look, so it is never drawn. The game tells
+-- everyone a roll has begun through this function; the second callback runs after the game's own code.
+local hooked, problem = pcall(RegisterHook, "/Script/Dungeons.PlayerCharacterMovementComponent:MulticastOnDodgeBegun",
+    function() end,
+    function(self)
+        local state = run
+        if not (state and state.exhausted) then return end
+        try(state, "roll hook", function()
+            local pawn = util.pawn()
+            if pawn and self:get():GetOwner():GetFullName() == pawn:GetFullName() then
+                cancelRoll(pawn)
+                if not state.told.hook then
+                    state.told.hook = true
+                    util.say("stamina: caught the roll as it began")
+                end
+            end
+        end)
+    end)
+if not hooked then util.say("stamina: could not hook the roll: " .. tostring(problem)) end
 
 util.onGame(removeBars)     -- left over from before a reload
 return stamina
