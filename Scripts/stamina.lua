@@ -19,8 +19,9 @@ local SPRINT_KEYS = { "LeftShift", "Gamepad_LeftThumbstick" }      -- held down
 local TICK = 50             -- milliseconds
 
 -- The game puts its out-of-breath effect on after a roll, and puts it straight back if it is taken off. So it
--- is not fought: the roll cooldown is cut to next to nothing, and with it (it is hoped) the effect.
-local SHORT_COOLDOWN = 0.05
+-- is not fought: the effect itself is given next to no length while there is stamina.
+local BREATH = "/Script/Dungeons.Default__DodgeRechargingGameplayEffect"
+local SHORT = 0.05          -- seconds
 local DROPS = "/Game/Effects/ParticleSystems/PlayerGenericVFX/PS_SweatDrops.PS_SweatDrops"
 local OVERLAY = "DevKitStamina"
 
@@ -70,6 +71,26 @@ local function draw(state)
         state.label:SetText(FText(text))
         state.shown = text
     end
+end
+
+-- ---- the out-of-breath effect ------------------------------------------------
+-- Every time the game puts the effect on, it takes the length from this one object. Changing it lasts until
+-- the game is closed, so the game's own figures are kept to put back.
+local kept = nil            -- { how = the kind of calculation, value }
+
+local function breath(short)
+    local effect = StaticFindObject(BREATH)
+    if not valid(effect) then return end
+    local length = effect.DurationMagnitude
+    if not kept then
+        kept = { how = length.MagnitudeCalculationType, value = length.ScalableFloatMagnitude.Value }
+        util.say(string.format("out of breath was: policy %s, length kind %s, value %.3f",
+            tostring(effect.DurationPolicy), tostring(kept.how), kept.value))
+    end
+    local how, value = kept.how, kept.value
+    if short then how, value = 0, SHORT end            -- 0: a plain number
+    if length.MagnitudeCalculationType ~= how then length.MagnitudeCalculationType = how end
+    if math.abs(length.ScalableFloatMagnitude.Value - value) > 0.001 then length.ScalableFloatMagnitude.Value = value end
 end
 
 -- ---- the parts ---------------------------------------------------------------
@@ -122,7 +143,6 @@ local function step(state)
     if state.pawn ~= pawn:GetFullName() then        -- a new level: start fresh
         state.pawn, state.written, state.drops, state.rolling = pawn:GetFullName(), nil, nil, false
         state.maxCharges = moving.MaxDodgeCharges
-        state.cooldown = moving.DodgeCooldown > 0.5 and moving.DodgeCooldown or 2.5   -- not our own, left over
     end
 
     local now = os.clock()
@@ -161,11 +181,7 @@ local function step(state)
         if moving.MaxDodgeCharges ~= most then moving.MaxDodgeCharges = most end
         if moving.DodgeCharges ~= charges then moving.DodgeCharges = charges end
     end)
-    try(state, "cooldown", function()
-        -- exhausted, the game's own cooldown is back, so it hands no roll out between two looks
-        local wanted = state.exhausted and state.cooldown or SHORT_COOLDOWN
-        if math.abs(moving.DodgeCooldown - wanted) > 0.001 then moving.DodgeCooldown = wanted end
-    end)
+    try(state, "out of breath", function() breath(not state.exhausted) end)
     try(state, "speed", function()
         setSpeed(state, moving, state.exhausted and TIRED_SPEED or sprinting and SPRINT_SPEED or 1)
     end)
@@ -195,6 +211,7 @@ local function stop()
     local state = run
     if not state then return "stamina is off" end
     run = nil
+    pcall(breath, false)
     local pawn = util.pawn()
     if pawn and state.pawn == pawn:GetFullName() then
         local moving = movement(pawn)
@@ -202,7 +219,6 @@ local function stop()
             if state.written then setSpeed(state, moving, 1) end
             moving.MaxDodgeCharges = state.maxCharges
             moving.DodgeCharges = state.maxCharges
-            moving.DodgeCooldown = state.cooldown
         end
         sweat(state, pawn, false)
     end
