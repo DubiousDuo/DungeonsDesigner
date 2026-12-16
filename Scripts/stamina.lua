@@ -201,7 +201,7 @@ local WHITE_TRIM = 4        -- off the top, in the icon's own units (it is 55 ta
 -- The filled layer is cut a little past where the sum says, so its edge meets the white line. The gap widens as
 -- the bar empties, so there is a fixed part and a part that grows. Colour showing above the line: raise these.
 local BLUE_DROP = 3         -- at any level
-local BLUE_GROW = 4         -- more, in proportion to how empty it is
+local BLUE_GROW = 14        -- more, in proportion to how empty it is (the icon is drawn taller than its picture)
 local GHOST = "DevKitBehind"
 local ghostSaid, heightSaid = false, false
 
@@ -261,11 +261,12 @@ local function cut(sweep, gone, now)
         end
         trim = WHITE_TRIM
         down = trim + gone * (height - trim)
-        if gone > 0 then down = math.min(height, down + BLUE_DROP + BLUE_GROW * gone) end
+        if gone > 0 then down = down + BLUE_DROP + BLUE_GROW * gone end
     end
     panel:SetClipping(down > 0 and 1 or 0)              -- 1: clip to bounds, 0: as usual
     panel:SetRenderTranslation({ X = 0, Y = down })
     icon:SetRenderTranslation({ X = 0, Y = -down })
+    icon:SetRenderOpacity((gone and gone >= 0.99) and 0.0 or 1.0)   -- empty means none of it, whatever its size
     local ok, problem = pcall(function()
         local box = ghost(sweep, panel, icon, now)
         if not box then return end
