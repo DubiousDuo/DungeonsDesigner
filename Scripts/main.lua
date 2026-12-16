@@ -6,6 +6,7 @@ local spawn = require("spawn")
 local weapons = require("weapons")
 local emeralds = require("emeralds")
 local tests = require("tests")
+require("jump")                        -- Z jumps
 
 menu.setRoot({ title = "DevKit", items = {
     { label = "Spawn", page = spawn.page },
