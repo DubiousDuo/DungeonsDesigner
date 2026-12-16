@@ -62,19 +62,52 @@ local function rollThree()
     return "now try rolling 3 times in a row. " .. rollShow()
 end
 
--- ---- 2: does a changed value stick ------------------------------------------
+-- ---- 2: damage taken ----------------------------------------------------------
+-- The game works this value out again from time to time (armor changes, for one), wiping ours. So it is
+-- held: looked at five times a second and put back, counting how often the game took it away.
+local hold = nil            -- { factor, game = the game's own value, written, times = overwritten }
+
+local function keep()
+    local set_ = attributes("HealthAttributeSet")
+    if not set_ or not hold then return end
+    local now = set_.TakeDamageMultiplier
+    if hold.written and math.abs(now - hold.written) < 0.0001 then return end
+    if hold.written then hold.times = hold.times + 1 end
+    hold.game = now
+    set_.TakeDamageMultiplier = now * hold.factor
+    hold.written = set_.TakeDamageMultiplier
+end
+
 local function damageShow()
     local set_, problem = attributes("HealthAttributeSet")
     if not set_ then return problem end
-    return string.format("damage taken x %.3f, health %.0f of %.0f", set_.TakeDamageMultiplier, set_.Health, set_.MaxHealth)
+    local held = hold and string.format(" (game's own %.3f x %s, taken back %d times)", hold.game, hold.factor, hold.times) or ""
+    return string.format("damage taken x %.3f%s, health %.0f of %.0f",
+        set_.TakeDamageMultiplier, held, set_.Health, set_.MaxHealth)
+end
+
+local function damageBack()
+    if not hold then return "nothing to put back" end
+    local set_, problem = attributes("HealthAttributeSet")
+    if set_ and hold.written and math.abs(set_.TakeDamageMultiplier - hold.written) < 0.0001 then
+        set_.TakeDamageMultiplier = hold.game
+    end
+    hold = nil
+    return problem or damageShow()
 end
 
 local function damageTimes(factor)
     return function()
-        local set_, problem = attributes("HealthAttributeSet")
-        if not set_ then return problem end
-        change("damage", set_, "TakeDamageMultiplier", factor)
-        return "get hit, swap your armor, then use Show. " .. damageShow()
+        damageBack()
+        local mine = { factor = factor, game = 0, times = 0 }
+        hold = mine
+        keep()
+        LoopAsync(200, function()
+            if hold ~= mine then return true end           -- true ends the loop
+            util.onGame(keep)
+            return false
+        end)
+        return "held: get hit, swap your armor, then use Show. " .. damageShow()
     end
 end
 
@@ -141,9 +174,9 @@ function tests.page()
         { label = "Rolls: give 3", action = rollThree },
         { label = "Rolls: put back", action = function() return restore("roll") end },
         { label = "Damage taken: show", action = damageShow },
-        { label = "Damage taken: x 0.1", action = damageTimes(0.1) },
-        { label = "Damage taken: x 5", action = damageTimes(5) },
-        { label = "Damage taken: put back", action = function() return restore("damage") end },
+        { label = "Damage taken: a tenth", action = damageTimes(0.1) },
+        { label = "Damage taken: five times", action = damageTimes(5) },
+        { label = "Damage taken: put back", action = damageBack },
         { label = "Enchantments: show", action = enchantShow },
         { label = "Enchantments: x 5", action = enchantTimes(5) },
         { label = "Enchantments: put back", action = function() return restore("enchant") end },
