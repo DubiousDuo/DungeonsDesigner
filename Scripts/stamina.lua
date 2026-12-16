@@ -210,17 +210,27 @@ end
 local BUTTON_TICK = "/Game/UI/Hotbar2/SlotIndent/UMG_HotbarSlotRollLite.UMG_HotbarSlotRollLite_C:Tick"
 local buttonHooked = false
 
--- There are two roll buttons: the desktop one, whose fill is a cooldown sweep, and a "Lite" one.
+-- There are two roll buttons: the desktop one, whose icon is a cooldown sweep, and a "Lite" one.
+-- The sweep is drawn by its material from a starting time and a length, on the game's clock. Asking the widget
+-- to run a cooldown starts one that it then counts down itself, so the material is set instead: with a huge
+-- length it all but stands still, and the start time says how far round it is.
+local LONG = 100000.0
+
 local function fill(button, lite, share, grey)
     if lite then
         button:SetCooldownFractionLite(FILL_REVERSED and 1 - share or share)
-    else
-        local sweep = button.UMG_HotbarIconBasedCooldown
-        if valid(sweep) then
-            local remaining = FILL_REVERSED and share or 1 - share      -- as a cooldown: what is still to come
-            sweep:UpdateCooldown(MAX, remaining * MAX, 0.0, grey)
-        end
+        return
     end
+    local sweep = button.UMG_HotbarIconBasedCooldown
+    if not valid(sweep) then return end
+    local material = sweep.IconDynamicMaterial
+    if not valid(material) then return end
+    local now = StaticFindObject("/Script/Engine.Default__KismetSystemLibrary"):GetGameTimeInSeconds(button)
+    local done = FILL_REVERSED and 1 - share or share
+    material:SetScalarParameterValue(FName("CooldownDuration"), LONG)
+    material:SetScalarParameterValue(FName("CooldownReduction"), 0.0)
+    material:SetScalarParameterValue(FName("CooldownStart"), now - done * LONG)
+    material:SetScalarParameterValue(FName("UseGreyIcon"), grey and 1.0 or 0.0)
 end
 
 local function paintButton(state, button, lite)
