@@ -48,10 +48,17 @@ So the first route works.
 An earlier test crashed on loading; cause not known. It used forest tiles the mission never loads, joined doors of
 different widths and removed the mission's side areas. Find out which before offering free stitching.
 
-**Also confirmed:** a swapped order (village before coast, doors of different widths) loads and plays, but a sea then
-covered the cave entrance and the ground around it. Where the game sets that water height is not known: no water
-blocks in the start, coast, village or cave tiles, and no large water object found in their maps. The whole-map
-editor must solve this before rearranged missions can be trusted.
+**Also confirmed:** a swapped order (village before coast, doors of different widths) loads and plays, but flooded.
+
+**Why it flooded** (measured in game with `Scripts\SeaProbe`, 2026-12-16):
+- The sea is one huge flat mesh named `Water` in the start tile's own map, 4.35 blocks above that tile's base.
+  The viewer doesn't draw it (it skips sheets over 100 blocks wide).
+- Tiles are stacked by door height (start base 35, cave entrance 40, as predicted from the doors).
+- The mission is then raised so its lowest tile sits at about height 20 (inferred from the numbers, not proven).
+  Putting the village first made it the low point, 15 below the start, so start and sea rose 9 blocks above the
+  side caves.
+- So for any new order the editor must work out the heights and move `Water` to match. Test of that fix built,
+  not yet run.
 
 ## 3. Scripting
 
