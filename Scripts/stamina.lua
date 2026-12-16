@@ -102,6 +102,7 @@ local function breath(short)
     local length = effect.DurationMagnitude
     if not kept then
         kept = { how = length.MagnitudeCalculationType, value = length.ScalableFloatMagnitude.Value }
+        if kept.how == 0 and math.abs(kept.value - SHORT) < 0.001 then kept = { how = 1, value = 0 } end   -- ours
         util.say(string.format("out of breath was: policy %s, length kind %s, value %.3f",
             tostring(effect.DurationPolicy), tostring(kept.how), kept.value))
     end
@@ -258,6 +259,10 @@ local function step(state)
     end)
     try(state, "sweat", function() sweat(state, pawn, state.exhausted) end)
     try(state, "bar", function() draw(state) end)
+    try(state, "button", function()
+        local button = findButton(state, pawn)
+        if button then paintButton(state, button) end
+    end)
 end
 
 -- ---- what drives it ----------------------------------------------------------
@@ -323,6 +328,28 @@ local function hookButton()
     end)
     buttonHooked = ok
     if not ok then util.say("stamina: could not hook the roll button: " .. tostring(problem)) end
+end
+
+-- The hook above has not been seen to fire, so the button is also looked for and drawn from here. Looking is
+-- slow, so it is done once, then only every few seconds until one turns up.
+local function findButton(state, pawn)
+    if valid(state.button) then return state.button end
+    if state.searched and os.clock() - state.searched < 10 then return nil end
+    state.searched = os.clock()
+    local all, mine, seen = FindAllOf("UMG_HotbarSlotRollLite_C") or {}, nil, 0
+    for _, button in pairs(all) do
+        if button:IsValid() and not button:GetFullName():find("Default__", 1, true) then
+            seen = seen + 1
+            local owner = button.PlayerCharacter
+            local yours = valid(owner) and owner:GetAddress() == pawn:GetAddress()
+            util.say(string.format("stamina: roll button found (yours: %s, on screen: %s) %s",
+                tostring(yours), tostring(button:IsInViewport() or button:IsVisible()), button:GetFullName()))
+            if yours or not mine then mine = button end
+        end
+    end
+    if seen == 0 then util.say("stamina: no roll button of the expected kind exists") end
+    state.button = mine
+    return mine
 end
 
 -- Hand the button back as the game would draw it.
