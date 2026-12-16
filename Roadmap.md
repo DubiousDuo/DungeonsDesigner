@@ -15,7 +15,7 @@ Written 2026-12-16. "Unknown" means it has to be tried before it can be promised
 | Build mod / take it out | Works |
 | In-game developer menu (`Scripts`, UE4SS): spawn, weapons, emeralds | Exists, about 700 lines of Lua |
 | Writing scripts from the DevKit | Nothing yet |
-| Whole-map view, stitching | A mission's way through, tiles turned to join; click any tile to edit it there. 2 of 54 missions stop early; 13 show tiles overlapping (not looked into) |
+| Whole-map view, stitching | A mission's way through, tiles turned to join; click any tile to edit it there. No tiles overlap; 1 of 54 missions stops early (fieryforge) |
 | Installing on another PC | Nothing yet |
 
 ## 1. Release 1.0
