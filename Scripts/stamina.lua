@@ -225,6 +225,8 @@ local CLOCK = "/Game/UI/Materials/HotBar2/SlotBig/GameTime.GameTime"
 -- cut does not take it too. Both lose their top few pixels, where the sweep leaves its white line.
 local WHITE_TRIM = 4        -- off the top, in the icon's own units (it is 55 tall)
 local BLUE_DROP = 3         -- extra cut so the blue's edge meets the white line; raise it if blue shows above
+-- Multiplies the blue art, so red is pushed well past 1 and blue taken out to make it yellow.
+local TINT = { R = 6.0, G = 1.6, B = 0.0, A = 1.0 }
 local GHOST = "DevKitBehind"
 local ghostSaid, heightSaid = false, false
 
@@ -289,6 +291,7 @@ local function cut(sweep, gone, now)
     panel:SetClipping(down > 0 and 1 or 0)              -- 1: clip to bounds, 0: as usual
     panel:SetRenderTranslation({ X = 0, Y = down })
     icon:SetRenderTranslation({ X = 0, Y = -down })
+    icon:SetColorAndOpacity(gone and TINT or { R = 1, G = 1, B = 1, A = 1 })
     local ok, problem = pcall(function()
         local box = ghost(sweep, panel, icon, now)
         if not box then return end
