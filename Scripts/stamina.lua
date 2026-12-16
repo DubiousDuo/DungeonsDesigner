@@ -213,10 +213,12 @@ local function paintButton(state, button)
     button:SetCooldownFractionLite(FILL_REVERSED and 1 - share or share)
     local counter = button.UMG_ItemSlotTextCounter
     local number = math.floor(state.value + 0.5)
-    if valid(counter) and (number ~= state.number or os.clock() - (state.numbered or 0) > 0.5) then
+    local at = button:GetAddress()
+    local last = state.numbers[at]
+    if valid(counter) and (not last or last.number ~= number or os.clock() - last.when > 0.5) then
         counter:SetVisibility(3)                -- shown even without Multi-Roll
         counter:SetVisualCount(number, true)
-        state.number, state.numbered = number, os.clock()
+        state.numbers[at] = { number = number, when = os.clock() }
     end
 end
 
@@ -226,14 +228,11 @@ local function hookButton()
         local state = run
         if not state then return end
         try(state, "roll button", function()
-            local button, pawn = self:get(), util.pawn()
-            local owner = button.PlayerCharacter
-            if not pawn or not valid(owner) or owner:GetAddress() ~= pawn:GetAddress() then return end
+            local button = self:get()
             if not state.told.painting then
                 state.told.painting = true
-                util.say("stamina: drawing on the roll button")
+                util.say("stamina: drawing on the roll button, after its own tick")
             end
-            state.button = button
             paintButton(state, button)
         end)
     end)
@@ -241,36 +240,34 @@ local function hookButton()
     if not ok then util.say("stamina: could not hook the roll button: " .. tostring(problem)) end
 end
 
--- The hook above has not been seen to fire, so the button is also looked for and drawn from here. Looking is
--- slow, so it is done once, then only every few seconds until one turns up.
-local function findButton(state, pawn)
-    if valid(state.button) then return state.button end
-    if state.searched and os.clock() - state.searched < 10 then return nil end
-    state.searched = os.clock()
-    local all, mine, seen = FindAllOf("UMG_HotbarSlotRollLite_C") or {}, nil, 0
-    for _, button in pairs(all) do
-        if button:IsValid() and not button:GetFullName():find("Default__", 1, true) then
-            seen = seen + 1
-            local owner = button.PlayerCharacter
-            local yours = valid(owner) and owner:GetAddress() == pawn:GetAddress()
-            util.say(string.format("stamina: roll button found (yours: %s, on screen: %s) %s",
-                tostring(yours), tostring(button:IsInViewport() or button:IsVisible()), button:GetFullName()))
-            if yours or not mine then mine = button end
+-- The buttons are also looked for and drawn from here. None of them names a character (which is why the first
+-- try drew on nothing), so every live one is drawn on: in co-op they all show the first player's stamina.
+-- Looking is slow, so it is done when a character appears and once more a little later, for a late screen.
+local function findButtons(state)
+    if state.search and os.clock() < state.search then return end
+    local live = {}
+    for _, button in pairs(FindAllOf("UMG_HotbarSlotRollLite_C") or {}) do
+        -- /Engine/Transient: made while playing, not one of the blueprints' own templates
+        if button:IsValid() and button:GetFullName():find("/Engine/Transient", 1, true) then
+            live[#live + 1] = button
         end
     end
-    if seen == 0 then util.say("stamina: no roll button of the expected kind exists") end
-    state.button = mine
-    return mine
+    state.buttons, state.searches = live, (state.searches or 0) + 1
+    state.search = (#live == 0 or state.searches < 2) and os.clock() + 5 or math.huge
+    util.say("stamina: live roll buttons found: " .. #live)
 end
 
--- Hand the button back as the game would draw it.
-local function releaseButton(state)
-    local button = state.button
-    if not valid(button) then return end
-    button:SetCounterVisibility(button.MultiDodgeEnabled)
-    local counter, pawn = button.UMG_ItemSlotTextCounter, util.pawn()
-    if valid(counter) and pawn then counter:SetVisualCount(pawn:NumDodgesLeft(), true) end
-    button:SetCooldownFractionLite(button.CooldownFraction)
+-- Hand the buttons back as the game would draw them.
+local function releaseButtons(state)
+    local pawn = util.pawn()
+    for _, button in ipairs(state.buttons or {}) do
+        if valid(button) then
+            button:SetCounterVisibility(button.MultiDodgeEnabled)
+            local counter = button.UMG_ItemSlotTextCounter
+            if valid(counter) and pawn then counter:SetVisualCount(pawn:NumDodgesLeft(), true) end
+            button:SetCooldownFractionLite(button.CooldownFraction)
+        end
+    end
 end
 
 local function step(state)
@@ -280,6 +277,7 @@ local function step(state)
     if not moving then return end
     if state.pawn ~= pawn:GetFullName() then        -- a new level: start fresh
         state.pawn, state.written, state.drops, state.rolling = pawn:GetFullName(), nil, nil, false
+        state.search, state.searches = nil, 0
         state.maxCharges = math.max(1, moving.MaxDodgeCharges)     -- never put back a nought of our own
     end
 
@@ -331,8 +329,10 @@ local function step(state)
     try(state, "sweat", function() sweat(state, pawn, state.exhausted) end)
     try(state, "bar", function() draw(state) end)
     try(state, "button", function()
-        local button = findButton(state, pawn)
-        if button then paintButton(state, button) end
+        findButtons(state)
+        for _, button in ipairs(state.buttons or {}) do
+            if valid(button) then paintButton(state, button) end
+        end
     end)
 end
 
@@ -364,7 +364,7 @@ end
 
 -- ---- on and off --------------------------------------------------------------
 local function start()
-    local state = { value = MAX, spent = 0, exhausted = false, told = {}, busy = false }
+    local state = { numbers = {}, value = MAX, spent = 0, exhausted = false, told = {}, busy = false }
     run = state
     util.onGame(hookTick)
     util.onGame(hookButton)
@@ -392,7 +392,7 @@ local function stop()
     if not state then return "stamina is off" end
     run = nil
     pcall(muteRoll, false)
-    pcall(releaseButton, state)
+    pcall(releaseButtons, state)
     pcall(breath, false)
     local pawn = util.pawn()
     if pawn and state.pawn == pawn:GetFullName() then
