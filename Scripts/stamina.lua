@@ -234,7 +234,7 @@ local function fill(button, lite, share, grey)
     material:SetScalarParameterValue(FName("CooldownDuration"), LENGTH)
     material:SetScalarParameterValue(FName("CooldownReduction"), 0.0)
     material:SetScalarParameterValue(FName("CooldownStart"), now - done * LENGTH)
-    material:SetScalarParameterValue(FName("UseGreyIcon"), 1.0)     -- only in this mode do the two parts differ
+    material:SetScalarParameterValue(FName("UseGreyIcon"), grey and 1.0 or 0.0)
 end
 
 local function paintButton(state, button, lite)

@@ -334,14 +334,15 @@ end
 
 -- ---- 6: the roll icon's sweep --------------------------------------------------
 -- Holds the icon's material at a fixed point, to see what each figure looks like. Stamina must be off.
-local STEPS = { 0, 0.25, 0.5, 0.75, 1 }
+-- { how much of the cooldown is done, the grey mode }
+local STEPS = { { 0.5, 0 }, { 0.5, 1 }, { 0, 0 }, { 0, 1 }, { 1, 0 }, { 1, 1 } }
 local step = 0
 
 local function iconStep()
     local pawn = util.pawn()
     if not pawn then return "no character yet" end
     step = step % #STEPS + 1
-    local done = STEPS[step]
+    local done, grey = STEPS[step][1], STEPS[step][2]
     local collection = StaticFindObject("/Game/UI/Materials/HotBar2/SlotBig/GameTime.GameTime")
     if not collection or not collection:IsValid() then return "the icons' clock is not loaded" end
     local now = StaticFindObject("/Script/Engine.Default__KismetMaterialLibrary")
@@ -356,12 +357,12 @@ local function iconStep()
                 material:SetScalarParameterValue(FName("CooldownDuration"), 100000.0)
                 material:SetScalarParameterValue(FName("CooldownReduction"), 0.0)
                 material:SetScalarParameterValue(FName("CooldownStart"), now - done * 100000.0)
-                material:SetScalarParameterValue(FName("UseGreyIcon"), 0.0)
+                material:SetScalarParameterValue(FName("UseGreyIcon"), grey)
                 set = set + 1
             end
         end
     end
-    return string.format("icon held at %d%% of a cooldown done, on %d buttons", done * 100, set)
+    return string.format("step %d: %d%% done, grey mode %s, on %d buttons", step, done * 100, grey == 1 and "on" or "off", set)
 end
 
 -- ---- the menu ---------------------------------------------------------------
