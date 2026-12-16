@@ -211,10 +211,25 @@ local BUTTON_TICK = "/Game/UI/Hotbar2/SlotIndent/UMG_HotbarSlotRollLite.UMG_Hotb
 local buttonHooked = false
 
 -- There are two roll buttons: the desktop one, whose icon is a cooldown sweep, and a "Lite" one.
--- The sweep is drawn by its material from a starting time and a length, on the game's clock. Asking the widget
--- to run a cooldown starts one that it then counts down itself, so the material is set instead: with a huge
--- length it all but stands still, and the start time says how far round it is.
-local LONG = 100000.0
+-- The sweep is drawn by its material from a starting time and a length, against a clock of the game's own (a
+-- material parameter collection, not the world's game time). Asking the widget to run a cooldown starts one it
+-- then counts down itself, so the material is set instead, again every frame.
+local LENGTH = 100.0
+local CLOCK = "/Game/UI/Materials/HotBar2/SlotBig/GameTime.GameTime"
+local clockSaid = false
+
+local function clock(context)
+    local collection = lookup(CLOCK)
+    assert(collection, "the icons' clock is not loaded")
+    local now = StaticFindObject("/Script/Engine.Default__KismetMaterialLibrary")
+        :GetScalarParameterValue(context, collection, FName("GameTime"))
+    if not clockSaid then
+        clockSaid = true
+        util.say(string.format("stamina: icon clock %.2f, world time %.2f", now,
+            StaticFindObject("/Script/Engine.Default__KismetSystemLibrary"):GetGameTimeInSeconds(context)))
+    end
+    return now
+end
 
 local function fill(button, lite, share, grey)
     if lite then
@@ -225,11 +240,11 @@ local function fill(button, lite, share, grey)
     if not valid(sweep) then return end
     local material = sweep.IconDynamicMaterial
     if not valid(material) then return end
-    local now = StaticFindObject("/Script/Engine.Default__KismetSystemLibrary"):GetGameTimeInSeconds(button)
+    local now = clock(button)
     local done = FILL_REVERSED and share or 1 - share        -- the sweep draws what is still to come
-    material:SetScalarParameterValue(FName("CooldownDuration"), LONG)
+    material:SetScalarParameterValue(FName("CooldownDuration"), LENGTH)
     material:SetScalarParameterValue(FName("CooldownReduction"), 0.0)
-    material:SetScalarParameterValue(FName("CooldownStart"), now - done * LONG)
+    material:SetScalarParameterValue(FName("CooldownStart"), now - done * LENGTH)
     material:SetScalarParameterValue(FName("UseGreyIcon"), grey and 1.0 or 0.0)
 end
 
