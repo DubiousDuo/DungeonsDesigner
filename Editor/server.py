@@ -46,6 +46,7 @@ import mobmodels  # noqa: E402
 import myprefabs
 import placed  # noqa: E402
 import hud  # noqa: E402
+import travel  # noqa: E402
 import props  # noqa: E402
 import lighting
 import models  # noqa: E402
@@ -932,13 +933,19 @@ class Game:
                 foreign[key] = self.piece_area(sky, self.piece_at(key), used, animations, systems)
             except Exception as e:
                 problems.append(f"{key}: {type(e).__name__}: {e}")
+        travels = {}
+        try:
+            if found := self.level_for(group, tile_id):
+                travels = travel.destinations(self, found[1], tile_id)
+        except Exception as e:                   # the tile itself is still worth showing
+            problems.append(f"travel doors: {type(e).__name__}: {e}")
         labels = []
         extra, mob_names, missing = self.placements(group, tile_id, tile, animations, systems, labels)
         problems += missing
         spawns, mob_models = self.mob_spots(group, tile_id, tile, animations, systems)
         palette = [self.describe(pack, block, value) for block, value in sorted(used)]
         return {
-            "mobSpots": spawns, "mobModels": mob_models,
+            "mobSpots": spawns, "mobModels": mob_models, "travels": travels,
             "id": tile_id, "group": group, "lighting": sky, "size": tile["size"], "pack": self.pack_table(pack)[0].name,
             "doors": tile.get("doors", []), "regions": tile.get("regions", []), "palette": palette,
             "movable": edits.with_copies(things, copies), "moved": moved, "copies": copies,

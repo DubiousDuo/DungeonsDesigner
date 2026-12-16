@@ -1810,9 +1810,15 @@ function buildOutlines() {
       return [outline(low, c.size, [1, 0.9, 0.2], 'region', c.name)];
     }),
   ];
+  $('travel').style.display = 'none';
   for (const b of boxes) if (b.label) {
     b.span = document.createElement('span');
     b.span.textContent = b.label;
+    const to = tile.travels?.[b.label];                      // a door the game teleports you through
+    if (to) {
+      b.span.textContent = `${b.label} ▸ teleport`;
+      b.open = event => offerTravel(to, event);
+    }
     if (b.open) { b.span.onclick = b.open; b.span.className = 'section'; }
     b.span.style.color = `rgb(${b.tint.map(v => v * 255).join(',')})`;
     $('labels').append(b.span);
@@ -1832,6 +1838,33 @@ function stackLabels(named) {
     n.span.style.top = `${y}px`;
   }
 }
+
+// "Teleport to ...?" under a clicked travel door's name, one button for each place it may lead.
+function offerTravel(places, event) {
+  const box = $('travel');
+  box.replaceChildren(...places.map(place => {
+    const button = document.createElement('button');
+    button.textContent = `Teleport to ${place.where === 'back' ? 'where you came from' : place.where}: ${place.tile}?`;
+    button.onclick = () => travelTo(place);
+    return button;
+  }));
+  box.style.display = 'flex';
+  box.style.left = `${Math.min(event.clientX, innerWidth - 320)}px`;
+  box.style.top = `${event.clientY + 8}px`;
+}
+async function travelTo(place) {
+  $('travel').style.display = 'none';
+  await openAlone(place.group, place.tile);
+  if (tile?.id !== place.tile) return;
+  const there = [...tile.doors, ...tile.regions].find(t => (t.name || '').toLowerCase() === place.at);
+  if (there) {
+    camera.target = there.pos.map((v, i) => v + there.size[i] / 2);
+    camera.distance = 45;
+  }
+  dirty = true;
+}
+addEventListener('pointerdown', event => { if (!$('travel').contains(event.target)) $('travel').style.display = 'none'; });
+addEventListener('keydown', event => { if (event.key === 'Escape') $('travel').style.display = 'none'; });
 
 // ---- camera -------------------------------------------------------------
 const sub = (a, b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]];
