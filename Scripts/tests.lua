@@ -86,15 +86,16 @@ end
 
 local rollHeld = nil
 
-local function rollHold()
+local function rollHold(wanted)
+  return function()
     local set_, problem = attributes("MovementAttributeSet")
     if not set_ then return problem end
     local enchantment, missing = multiRoll()
     if missing then return missing end
     local full = 1 + enchantment.Level                    -- where the game's recharge stops
     local before = set_.DodgeCharges
-    set_.MaxDodgeCharges = 5
-    set_.DodgeCharges = 5
+    set_.MaxDodgeCharges = wanted
+    set_.DodgeCharges = wanted
     local mine = {}
     rollHeld = mine
     LoopAsync(200, function()
@@ -102,17 +103,19 @@ local function rollHold()
         util.onGame(function()
             local now = attributes("MovementAttributeSet")
             if not now then return end
-            if now.MaxDodgeCharges < 5 then now.MaxDodgeCharges = 5 end
+            if now.MaxDodgeCharges < wanted then now.MaxDodgeCharges = wanted end
             local charges = now.DodgeCharges
-            if charges > before and charges >= full and charges < 5 then     -- it has just recharged
-                now.DodgeCharges = 5
-                charges = 5
+            if charges > before and charges >= full and charges < wanted then     -- it has just recharged
+                now.DodgeCharges = wanted
+                charges = wanted
             end
             before = charges
         end)
         return false
     end)
-    return "5 rolls, topped up after each recharge. " .. rollShow()
+    return wanted .. " rolls, topped up after each recharge. " .. rollShow()
+end
+  end
 end
 
 local function rollBack()
@@ -231,7 +234,8 @@ function tests.page()
         { label = "Rolls: show", action = rollShow },
         { label = "Rolls: give 3", action = rollThree },
         { label = "Rolls: Multi-Roll level 5", action = rollLevel },
-        { label = "Rolls: keep 5 charges", action = rollHold },
+        { label = "Rolls: keep 5 charges", action = rollHold(5) },
+        { label = "Rolls: keep 99 charges", action = rollHold(99) },
         { label = "Rolls: put back", action = rollBack },
         { label = "Damage taken: show", action = damageShow },
         { label = "Damage taken: a tenth", action = damageTimes(0.1) },
