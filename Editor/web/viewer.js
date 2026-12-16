@@ -1777,7 +1777,7 @@ function buildOutlines() {
   $('labels').textContent = '';
   const colour = r => ({ trigger: [1, 0.6, 0.15], spawn: [1, 0.25, 0.25], loot: [1, 0.9, 0.2] })[r.type] || [1, 0.2, 0.8];
   boxes = [
-    ...tile.regions.map(r => outline(r.pos, r.size, colour(r), 'region', r.name || r.tags || (r.type === 'loot' ? 'chest spot (chance)' : ''))),
+    ...tile.regions.map(r => outline(r.pos, r.size, colour(r), 'region', r.name || r.tags || (r.type === 'loot' ? 'chest spot (chance)' : r.type === 'spawn' ? 'mob spawn' : ''))),
     ...tile.doors.map(d => outline(d.pos, d.size, [0, 0.9, 1], 'door', d.name)),
     // the whole-map view: a box round each tile, whose name can be read from any distance
     ...(tile.parts || []).map(p => outline(p.pos, p.size, [1, 1, 1], 'section', p.id)),
