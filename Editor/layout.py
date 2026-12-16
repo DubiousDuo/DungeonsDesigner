@@ -1,6 +1,7 @@
 """Where each tile of a mission goes when they are joined door to door, for the whole-map view.
 
-Only the way through (the level's "stretches"); side dungeons are places of their own. Where the game would pick
+Only the way through (the level's "stretches"). A side area ("dungeon") is a map of its own, named
+"mission#area". Where the game would pick
 a tile at random, or has several doors to go on by, the first is shown that does not build over another tile.
 
 Tiles are turned in quarters, clockwise from above, so that each one's way in faces the last one's way out, and
@@ -126,8 +127,21 @@ def beyond(tile, origin, door, next_tile, entry):
     return place
 
 
+def areas(game, name):
+    """The side areas of a mission that are more than one tile long, as map names."""
+    try:
+        level = game.read(missions.path(game, name))
+    except Exception:
+        return []                                           # already reported where the levels are first read
+    return [f"{name}#{d['id']}" for d in level.get("dungeons", []) if len(d.get("stretches", [])) > 1]
+
+
 def chain(game, name):
     level = game.read(missions.path(game, name))
+    area = name.partition("#")[2]
+    way = next((d for d in level.get("dungeons", []) if d.get("id") == area), None) if area else level
+    if way is None:
+        raise ValueError(f"no side area called {area}")
     by_lower = {group.lower(): group for group in game.groups}
     tiles = {}                                              # tile id -> (group, tile)
     for used in level.get("object-groups", []):
@@ -142,7 +156,7 @@ def chain(game, name):
     grouped = {g["id"]: [named(t) for t in g["tiles"]] for g in level.get("tile-groups", [])}
 
     wanted, notes = [], []                                  # (label, tile id)
-    for number, stretch in enumerate(level.get("stretches", [])):
+    for number, stretch in enumerate(way.get("stretches", [])):
         choices = [named(t) for t in stretch.get("tiles", [])]
         for group in stretch.get("tile-groups", []):
             choices += grouped.get(group, [])

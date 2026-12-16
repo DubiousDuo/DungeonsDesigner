@@ -1845,11 +1845,12 @@ function offerTravel(places, event) {
   const box = $('travel');
   if (!places.length) {
     box.replaceChildren(Object.assign(document.createElement('span'), { textContent: 'The level files don’t say where this one leads.' }));
-  } else box.replaceChildren(...places.map(place => {
-    const button = document.createElement('button');
-    button.textContent = `Teleport to ${place.where === 'back' ? 'where you came from' : place.where}: ${place.tile}?`;
-    button.onclick = () => travelTo(place);
-    return button;
+  } else box.replaceChildren(...places.flatMap(place => {
+    const button = (textContent, onclick) => Object.assign(document.createElement('button'), { textContent, onclick });
+    const one = button(`Teleport to ${place.where === 'back' ? 'where you came from' : place.where}: ${place.tile}?`, () => travelTo(place));
+    // a side area of several tiles can be seen joined up, as a map of its own
+    const all = place.map && button(`Show all of ${place.where} as one map`, () => { box.style.display = 'none'; openWholeMap(place.map); });
+    return all ? [one, all] : [one];
   }));
   box.style.display = 'flex';
   box.style.left = `${Math.min(event.clientX, innerWidth - 320)}px`;

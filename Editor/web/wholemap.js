@@ -9,7 +9,7 @@ let around = null;
 async function listMissions() {
   const { missions } = await getJson('/api/missions');
   const pick = $('wholeMap');
-  pick.append(...missions.map(name => new Option(name, name)));
+  pick.append(...missions.map(name => new Option(name.replace('#', ' › '), name)));
   pick.onchange = () => {
     if (pick.value) return openWholeMap(pick.value);
     if (around) openAlone(tile.group, tile.id);

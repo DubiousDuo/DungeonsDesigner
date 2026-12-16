@@ -382,7 +382,7 @@ class Game:
             try:
                 doc = self.read(path)
                 if group.lower() in {g.lower().removesuffix("/objectgroup") for g in doc.get("object-groups", [])}:
-                    found.append(doc)
+                    found.append((path.stem, doc))
             except Exception:
                 continue        # already reported by find_group_packs
         return found
@@ -847,6 +847,7 @@ class Game:
     def here(self, group, tile_id, number=None, key=None, choice=None, mission=None):
         """What can be set in a mission map or at one of its marked areas; with a key, set it first."""
         found = self.level_for(group, tile_id)
+        mission = (mission or "").partition("#")[0]          # a side area goes by its mission
         if mission in missions.names(self):     # several missions can share a map: the one being looked at
             found = (mission, self.read(missions.path(self, mission)))
         if group.lower().startswith("lobby") or not found or found[0] not in missions.names(self):
@@ -1064,7 +1065,8 @@ class Handler(BaseHTTPRequestHandler):
             if url.path in ("/viewer.js", "/blocks.js", "/select.js", "/missions.js", "/wholemap.js", "/ingame.js", "/grade.js", "/post.js"):
                 return self.send((HERE / "web" / url.path[1:]).read_bytes(), "text/javascript; charset=utf-8")
             if url.path == "/api/missions":
-                return self.send({"missions": missions.names(self.game)})
+                return self.send({"missions": [each for name in missions.names(self.game)
+                                               for each in (name, *layout.areas(self.game, name))]})
             if url.path == "/api/layout":
                 return self.send(layout.chain(self.game, query["name"]))
             if url.path == "/api/tiles":

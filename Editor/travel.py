@@ -79,12 +79,12 @@ def _links(game, level):
 def destinations(game, levels, tile_id):
     """{door or region name: [{"tile", "group", "where", "at"}]} for one tile.
 
-    levels: the level files that use its map, the likeliest first. A teleporting door with nowhere to
+    levels: (name, document) of the level files that use its map, the likeliest first. A teleporting door with nowhere to
     show is listed with no places.
     """
     here, out = tile_id.lower(), {}
 
-    def add(door, tiles, target, where, at):
+    def add(door, tiles, target, where, at, area=None):
         seen = out.setdefault(door, [])
         if target in tiles and target != here:
             group, entry = tiles[target]
@@ -92,9 +92,10 @@ def destinations(game, levels, tile_id):
             if at not in names:                             # nothing of that name there: by its first door
                 at = next((n for n in names if n), at)
             if len(seen) < 6 and all(one["tile"] != entry["id"] for one in seen):
-                seen.append({"tile": entry["id"], "group": group, "where": where, "at": at})
+                seen.append({"tile": entry["id"], "group": group, "where": where, "at": at, "map": area})
 
-    for level in levels:
+    for name, level in levels:
+        long = {d.get("id") for d in level.get("dungeons", []) if len(d.get("stretches", [])) > 1}
         tiles, teleports, dungeons, links = _links(game, level)
         if here not in tiles:
             continue
@@ -106,7 +107,7 @@ def destinations(game, levels, tile_id):
                          if (name := d.get("name") or "") and name not in mine]
         for source, door, target, where, at in links:
             if source == here:
-                add(door, tiles, target, where, at)
+                add(door, tiles, target, where, at, f"{name}#{where}" if where in long else None)
         arriving = [link for link in links if link[2] == here]
         inside = {name for name, members in dungeons.items() if here in members}
         for source, door, _, _, at in arriving:            # a door you arrive at leads back

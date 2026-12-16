@@ -20,6 +20,7 @@ def names(game):
 
 
 def path(game, name):
+    name = name.partition("#")[0]                           # "mission#area" is a side area of the mission
     if name not in names(game):
         raise ValueError(f"no mission called {name}")
     return game.lovika / "levels" / f"{name}.json"
