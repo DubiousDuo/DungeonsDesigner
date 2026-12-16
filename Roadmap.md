@@ -31,7 +31,7 @@ So one mission has many possible layouts.
 |---|---|---|
 | A. Canvas | Put tiles side by side, snapping door to door; look at the whole thing | Low. Big layouts may draw slowly (not measured) |
 | B. Edit in place | Click any tile on the canvas and edit it there, without opening it alone | Low to medium |
-| C. Play your layout | The mission uses your tiles in your order | **Unknown.** Test this first |
+| C. Play your layout | The mission uses your tiles in your order | Works for a repeated tile; limits not known |
 
 For C, two routes:
 - **One tile per section** in the level file. Keeps each tile's own objects. Unknown whether the game then lays
@@ -41,7 +41,12 @@ For C, two routes:
 
 A fixed layout gives up that mission's random layout.
 
-**First test:** a three-tile mission with one tile per section, played a few times. Does it come out the same?
+**Confirmed in game (2026-12-16):** the game follows a section order we set. Arch Haven with its village section
+listed twice gave two identical villages in a row (one tile per section, matching door widths, no side paths).
+So the first route works.
+
+An earlier test crashed on loading; cause not known. It used forest tiles the mission never loads, joined doors of
+different widths and removed the mission's side areas. Find out which before offering free stitching.
 
 ## 3. Scripting
 
@@ -80,7 +85,7 @@ Needs 2C, plus a way to add a mission to the game's map screen (unknown).
 ## Suggested order
 
 1. Finish 1.0.
-2. The two unknowns, as small tests: fixed layout (2C) and a script reacting to a map marker (3D).
+2. The remaining unknowns, as small tests: what makes a layout crash, and a script reacting to a map marker (3D).
 3. Whole-map canvas (2A, 2B).
 4. Script files and log (3A, 3B), then completion (4A to 4C).
 5. Whatever the two tests showed is possible.
