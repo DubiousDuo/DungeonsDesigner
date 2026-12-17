@@ -17,7 +17,7 @@ menu.setRoot({ title = "DevKit", items = {
     { label = "Tests", page = tests.page },
     { label = "Stamina: on / off", action = stamina.toggle },
     { label = "WASD: on / off", action = controls.toggleMove },
-    { label = "Click stands still: on / off", action = controls.toggleStand },
+    { label = "Click-to-move: block / allow", action = controls.toggleStand },
 } })
 
 local function key(name, work)

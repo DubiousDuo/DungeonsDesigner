@@ -2,7 +2,7 @@
 -- A script take on two .pak mods by Stasis, the Shattered (LetMeMove and LetMeAttack, MIT); no code of theirs.
 --
 -- No keys are remapped. While the left button is down the game is told its own "stand still" action is held,
--- so the click does everything it usually does except walk there.
+-- so the click does everything it usually does except walk there, and any walk the game starts is stopped.
 local util = require("util")
 
 local controls = { move = true, stand = true }
@@ -27,12 +27,20 @@ local function busy(controller)      -- a menu has the input
     return controller:IsInputCapturedByUI() or controller:IsInputBlockedByUI()
 end
 
+-- No click-to-move at all. The game walks you to what you click, or to what you are fighting, by path following,
+-- and it lets go of "stand still" on its own now and then: so both are dealt with every frame, not only on a click.
+-- (Walking with the keys is not path following, so it is left alone.)
 local function click(controller)
-    local wanted = controls.stand and not busy(controller) and down(controller, CLICK)
-    if wanted == clicking then return end
-    clicking = wanted
-    controller:OnRootPlayer(wanted)
-    if wanted then controller:StopMovement() end        -- the click may already have set off walking
+    local free = not busy(controller)
+    local held = controls.stand and free and down(controller, CLICK)
+    if held then
+        controller:OnRootPlayer(true)
+    elseif clicking then
+        controller:OnRootPlayer(false)
+    end
+    -- with WASD off, walking by clicking is the only way about, so only the click itself is stopped
+    if controls.stand and free and (controls.move or (held and not clicking)) then controller:StopMovement() end
+    clicking = held
 end
 
 -- The direction from you to the point on the ground under the mouse, in degrees.
@@ -127,7 +135,7 @@ end
 
 function controls.toggleStand()
     controls.stand = not controls.stand
-    return "left click stands still: " .. (controls.stand and "on" or "off")
+    return "click-to-move " .. (controls.stand and "blocked" or "allowed")
 end
 
 return controls
