@@ -116,11 +116,11 @@ local function play(video, want, ours)
     if want and name == ours.game then
         local source = media(ours.file, video)
         if source then
-            video:SetMediaSource(source)
+            video:SetMediaSource(source, true)          -- true: as a first playing
             once("playing " .. ours.file, "playing " .. ours.file)
         end
     elseif not want and name:find("^DevKitVideo") then
-        video:SetMediaSource(StaticFindObject(MOVIES .. ours.game .. "." .. ours.game))
+        video:SetMediaSource(StaticFindObject(MOVIES .. ours.game .. "." .. ours.game), true)
     end
 end
 
