@@ -125,7 +125,13 @@ local function label(block, want)
             text = "ultimate"
             once("label", "wrote the Ultimate label")
         end
-        if text:lower() == "ultimate" then block:SetColorAndOpacity(BLUE) end
+        if text:lower() == "ultimate" then
+            local now = block.ColorAndOpacity.SpecifiedColor
+            if coloured[address] and now.R > 0.3 then
+                once("colour", string.format("the label was back to %.2f %.2f %.2f", now.R, now.G, now.B))
+            end
+            block:SetColorAndOpacity(BLUE)
+        end
     elseif coloured[address] then       -- the same widget now shows an ordinary enchantment
         block:SetColorAndOpacity({ SpecifiedColor = coloured[address], ColorUseRule = 0 })
         if text:lower() == "ultimate" then block:SetText(FText("Powerful")) end
@@ -239,6 +245,26 @@ local function written(context)
     PAINT.row(owner)
 end
 
+local function recoloured(context)
+    local block = context:get()
+    if block:GetFName():ToString() ~= "EnchantmentRarity" then return end
+    if block:GetText():ToString():lower() ~= "ultimate" then return end
+    block:SetColorAndOpacity(BLUE)
+    once("recoloured", "caught the game colouring the label")
+end
+
+-- Run our own code straight after one of the game's text functions. Our own calls inside it are not caught again.
+local function after(name, work)
+    local hooked, why = pcall(RegisterHook, "/Script/UMG.TextBlock:" .. name, function() end, function(context)
+        if rewriting or not next(names) then return end
+        rewriting = true
+        local ok, problem = pcall(work, context)
+        rewriting = false
+        if not ok then once(name, "error after " .. name .. ": " .. tostring(problem)) end
+    end)
+    if not hooked then util.say("ultimate: could not hook " .. name .. ": " .. tostring(why)) end
+end
+
 local looks = 0
 
 local function step()
@@ -267,14 +293,8 @@ local ok, problem = pcall(readList)
 if not ok then
     util.say("ultimate: could not read rarity.txt: " .. tostring(problem))
 elseif next(ultimate) then
-    local hooked, why = pcall(RegisterHook, "/Script/UMG.TextBlock:SetText", function() end, function(context)
-        if rewriting or not next(names) then return end
-        rewriting = true                                -- our own SetText must not call this again
-        local ok, problem = pcall(written, context)
-        rewriting = false
-        if not ok then once("written", "error rewriting a label: " .. tostring(problem)) end
-    end)
-    if not hooked then util.say("ultimate: could not hook SetText: " .. tostring(why)) end
+    after("SetText", written)
+    after("SetColorAndOpacity", recoloured)
 
     local waiting = false
     LoopAsync(200, function()
