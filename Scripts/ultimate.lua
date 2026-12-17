@@ -2,6 +2,7 @@
 -- Common and Powerful, so they stay Powerful to it, and here the menus are repainted: blue slot diamond, blue
 -- badge and glow, and "Ultimate" instead of "Powerful". The pictures and videos are in the mod's Art folder.
 local util = require("util")
+local menuhooks = require("menuhooks")
 
 local UI = "/Game/UI/Materials/Inventory2/Enchantment/"
 local ART = {       -- where the game's own picture is, and ours to put in its place
@@ -224,30 +225,6 @@ local REDRAWS = {
     slot = { "Tick", "UpdateGraphics" },
     panel = { "UpdateData", "SetItemAndEnchantmentIndex" },
 }
-local hooked = {}
-
--- True once everything is hooked. A function can only be hooked after the game has loaded its menu.
-local function hookMenus()
-    local left = 0
-    for kind, functions in pairs(REDRAWS) do
-        local loaded = valid(StaticFindObject(MENUS[kind]))
-        for _, name in ipairs(functions) do
-            local path = MENUS[kind] .. ":" .. name
-            if not hooked[path] and loaded then
-                hooked[path] = true
-                local ok, why = pcall(RegisterHook, path, function(context)
-                    local fine, trouble = pcall(PAINT[kind], context:get())
-                    if not fine then once("error " .. kind, "error in the " .. kind .. " menu: " .. tostring(trouble)) end
-                end)
-                util.say("ultimate: " .. (ok and "hooked " .. kind .. " " .. name or "could not hook " .. kind .. " "
-                    .. name .. ": " .. tostring(why)))
-            elseif not hooked[path] then
-                left = left + 1
-            end
-        end
-    end
-    return left == 0
-end
 
 local ok, problem = pcall(readList)
 if not ok then
@@ -259,12 +236,7 @@ elseif next(ultimate) then
     end)
     after("SetColorAndOpacity", recoloured)
 
-    local done = false
-    LoopAsync(2000, function()
-        if done then return true end            -- true ends the loop
-        util.onGame(function()
-            if not done and util.pawn() then done = hookMenus() end
-        end)
-        return false
-    end)
+    for kind, functions in pairs(REDRAWS) do
+        for _, name in ipairs(functions) do menuhooks.add("ultimate", MENUS[kind] .. ":" .. name, PAINT[kind]) end
+    end
 end

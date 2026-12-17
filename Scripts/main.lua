@@ -11,6 +11,7 @@ local controls = require("controls")
 local gild = require("gild")
 require("jump")                        -- Space jumps
 require("ultimate")                    -- enchantments that cost extra are shown as Ultimate
+require("numerals")                    -- IV and V on enchantments above the game's top level
 
 menu.setRoot({ title = "DevKit", items = {
     { label = "Spawn", page = spawn.page },
