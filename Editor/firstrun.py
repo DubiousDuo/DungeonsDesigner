@@ -8,10 +8,11 @@ from pathlib import Path
 
 import edits
 import unpack
+from home import HOME
 
 HERE = Path(__file__).resolve().parent
-SETTINGS = HERE.parent / "settings.json"
-OWN_FILES = HERE.parent / "Game files"
+SETTINGS = HOME / "settings.json"
+OWN_FILES = HOME / "Game files"
 
 
 def load():

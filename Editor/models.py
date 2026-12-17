@@ -14,6 +14,7 @@ import zlib
 from pathlib import Path
 
 import anim
+from home import HOME
 
 
 # structs stored as their own list of named properties
@@ -577,7 +578,7 @@ class Library:
             source = self.map_for(MADE[piece]["map"], group)
             if not source:
                 return None
-            folder = Path(__file__).resolve().parents[1] / "Builds" / "made"
+            folder = HOME / "Builds" / "made"
             folder.mkdir(parents=True, exist_ok=True)
             name = piece
             head, body = mapedit.changed(source, MADE[piece]["changes"], name)

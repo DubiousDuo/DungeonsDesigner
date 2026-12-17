@@ -18,7 +18,6 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
 HERE = Path(__file__).resolve().parent
-DEFAULT_CONTENT = HERE.parents[1] / "Exports" / "BMS" / "Dungeons" / "Content"
 FALLBACK_PACK = "squidcoast"
 
 
@@ -41,6 +40,8 @@ import firstrun  # noqa: E402
 import layout  # noqa: E402
 import fixes  # noqa: E402
 import objects
+import ownmap
+import mymaps
 import missions  # noqa: E402
 import mobmodels  # noqa: E402
 import myprefabs
@@ -51,6 +52,8 @@ import props  # noqa: E402
 import lighting
 import models  # noqa: E402
 import blocknames  # noqa: E402
+from home import HOME  # noqa: E402
+DEFAULT_CONTENT = HOME.parent / "Exports" / "BMS" / "Dungeons" / "Content"
 
 # Blocks drawn in a shape of their own, and which of them have a front.
 OWN_SHAPES = {"bed": "bed", "chest": "chest", "trapped_chest": "chest", "ender_chest": "chest",
@@ -76,7 +79,7 @@ def made_piece(name, piece):
 class Game:
     def __init__(self, content, project=None, mods=None):
         self.content = content
-        self.project = edits.Project(project or HERE.parent / "Projects" / "mod.json")
+        self.project = edits.Project(project or HOME / "Projects" / "mod.json")
         self.mods = mods                        # the game's ~mods folder, if there is one
         self.builds = self.project.path.parent.parent / "Builds"
         self.edit_lock = threading.Lock()
@@ -103,6 +106,43 @@ class Game:
             for path in sorted(root.rglob("objectgroup.json")) if root.is_dir() else []:
                 self.groups[path.parent.relative_to(root).as_posix()] = path
         self.group_pack = self.find_group_packs()
+        self.maps_dir = self.project.path.parent / "Maps"
+        self.mine = {}          # maps made from nothing: group -> the name it was given
+        for home in sorted(self.maps_dir.glob("my_*")) if self.maps_dir.is_dir() else []:
+            try:
+                self.add_map(home)
+            except Exception as e:
+                self.problems.append(f"{home.name}: {e}")
+
+    def add_map(self, home):
+        name = load_json(home / "map.json")["name"]
+        self.group_pack[home.name] = load_json(home / "level.json")["resource-packs"][0].lower()
+        self.groups[home.name] = home / "objectgroup.json"
+        self.mine[home.name] = name
+
+    def new_map(self, name):
+        with self.edit_lock:
+            try:
+                home = mymaps.create(self.maps_dir, name)
+            except ValueError as error:
+                return {"problem": str(error)}
+            self.add_map(home)
+        return {"group": home.name, "id": home.name}
+
+    def level_path(self, name):
+        """A level's file: the game's, or that of a map of the user's own."""
+        if name in self.mine:
+            return self.maps_dir / name / "level.json"
+        found = next((p for p in (self.lovika / "levels").glob("*.json") if p.stem.lower() == name.lower()), None)
+        return found or self.lovika / "levels" / f"{name}.json"
+
+    def inside_pak(self, path):
+        """Where a level or tile file goes in a mod."""
+        if not path.is_relative_to(self.maps_dir):
+            return "Dungeons/Content/" + path.relative_to(self.content).as_posix()
+        group = path.parent.name
+        return f"{ownmap.LOVIKA}/" + (f"objectgroups/{group}/objectgroup.json" if path.name == "objectgroup.json"
+                                      else f"levels/{group}.json")
 
     def find_group_packs(self):
         """A level lists both its object groups and its texture pack."""
@@ -129,10 +169,11 @@ class Game:
 
     def tile_list(self):
         out = []
-        for group, path in self.groups.items():
+        for group, path in sorted(self.groups.items(), key=lambda kv: kv[0] not in self.mine):   # own maps first
             try:
                 for tile in self.read(path)["objects"]:
-                    out.append({"group": group, "id": tile["id"], "size": tile.get("size")})
+                    out.append({"group": group, "id": tile["id"], "size": tile.get("size"),
+                                **({"name": self.mine[group]} if group in self.mine else {})})
             except Exception as e:
                 self.problems.append(f"{group}: {e}")
         return {"tiles": out, "problems": self.problems}
@@ -360,6 +401,8 @@ class Game:
 
     def level_for(self, group, tile_id):
         """The level file that places this tile's prefabs: (name, document) or None."""
+        if group in self.mine:
+            return group, self.read(self.level_path(group))
         best, score = None, 0
         for path in sorted((self.lovika / "levels").glob("*.json")):
             try:
@@ -376,6 +419,8 @@ class Game:
 
     def levels_using(self, group):
         """Every level file that uses this group of tiles, the one named for it and the plain ones first."""
+        if group in self.mine:
+            return [(group, self.read(self.level_path(group)))]
         found = []
         for path in sorted((self.lovika / "levels").glob("*.json"),
                            key=lambda p: (p.stem.lower() != group.lower(), p.stem.lower().startswith("hm_"), p.stem.lower())):
@@ -718,19 +763,28 @@ class Game:
         level = level if level is not None else sy // 2
         return [x, min(sy - py + lift, max(lift, level)), z]
 
-    def build(self):
-        """Pack every edited level file into one mod, and put a copy in the game's ~mods folder."""
+    def build(self, own=None, door=None):
+        """Pack every edited level file into one mod, and put a copy in the game's ~mods folder.
+
+        Given a level's name as `own`, pack only that level, as a map of its own beside the real one.
+        """
         with self.edit_lock:
             files, count = {}, 0
+            source, uses, changed = None, None, {}      # for a map of its own
+            if own:
+                source = self.level_path(own)
+                uses = {g.lower().removesuffix("/objectgroup") for g in self.read(source).get("object-groups", [])}
             levels = {}                                 # level file -> its document with the copies added
 
             def packed(path, document):
-                inside = "Dungeons/Content/" + path.relative_to(self.content).as_posix()
+                inside = self.inside_pak(path)
                 files[inside] = json.dumps(document, separators=(",", ":")).encode()
 
             for name, path in self.groups.items():
                 wanted = [key.rsplit("/", 1)[1] for key in self.project.tiles if key.rsplit("/", 1)[0] == name]
-                if not wanted:
+                if name == own and name in self.mine:       # a map of the user's own is packed even untouched
+                    wanted = [tile["id"] for tile in self.read(path)["objects"]]
+                if not wanted or (own and name.lower() not in uses) or (name in self.mine and name != own):
                     continue
                 document = dict(self.read(path))
                 document["objects"] = list(document["objects"])
@@ -765,43 +819,84 @@ class Game:
                             edits.apply(original, things, moves, copies), edited, self.names.get), spots)
                         count += len(moves) + len(copies) + len(edited) + len(spots)
                     if copies:
-                        found = self.level_for(name, tile["id"])
+                        found = (own, self.read(source)) if own else self.level_for(name, tile["id"])
                         if not found:
                             return {"problem": f"{tile['id']}: no level file places its shops"}
-                        file = self.lovika / "levels" / f"{found[0]}.json"
+                        file = self.level_path(found[0])
                         levels[file] = edits.extend_level(levels.get(file, found[1]), tile["id"], things, copies)
                 document["objects"] = [o for o in document["objects"] if o["id"] not in models.MADE]
                 packed(path, document)
+                changed[name.lower()] = self.inside_pak(path)
             for name, saved in self.project.missions.items():
                 file = missions.path(self, name)
+                if own and file.stem.lower() != own:
+                    continue
                 levels[file] = missions.apply(levels.get(file) or self.read(file), saved)
                 count += 1
             for file, document in levels.items():
                 packed(file, document)
-            if not count:
-                return {"problem": "nothing has been changed yet"}
-            built = self.builds / edits.PAK_NAME
+            if not count and own not in self.mine:
+                return {"problem": "nothing has been changed yet" if not own else
+                        f"nothing has been changed in {source.stem}'s map yet"}
+            if own:
+                files = ownmap.repack(files, self.inside_pak(source), levels.get(source) or self.read(source), changed)
+            name, other = (ownmap.PAK_NAME, edits.PAK_NAME) if own else (edits.PAK_NAME, ownmap.PAK_NAME)
+            built = self.builds / name
             edits.write_pak(built, files)
             installed = None
             if self.mods:
                 try:
                     self.mods.mkdir(exist_ok=True)
-                    (self.mods / edits.PAK_NAME).write_bytes(built.read_bytes())
-                    installed = str(self.mods / edits.PAK_NAME)
+                    self.take_pak(other)                # one of the two at a time
+                    self.take_pak(name)
+                    (self.mods / name).write_bytes(built.read_bytes())
+                    installed = str(self.mods / name)
+                    folder = ownmap.script_folder(self.mods)
+                    if own:
+                        ownmap.install_script(folder, door)
+                    else:
+                        ownmap.remove_script(folder)
                 except PermissionError:
                     return {"problem": "the game is using the old mod file: close the game and build again"}
-        return {"built": str(built), "installed": installed, "moves": count, "files": sorted(files)}
+        shared = sum(not f.startswith(ownmap.LOVIKA) for f in files) if own else 0
+        return {"built": str(built), "installed": installed, "moves": count, "files": sorted(files),
+                "mission": door, "shared": shared}
+
+    def take_pak(self, name):
+        """Remove one of our paks from the game, switched on or off. True if there was one."""
+        found = [p for p in (self.mods / name, self.mods / (name + "disabled")) if p.is_file()]
+        for path in found:
+            path.unlink()
+        return bool(found)
+
+    def build_own(self, group, tile_id, mission=None):
+        """Build the map being looked at as a map of its own."""
+        name = (mission or "").partition("#")[0].lower()
+        if group in self.mine:                  # made from nothing: it is started through one of the game's
+            name = group
+        elif name not in ownmap.MISSIONS:
+            found = self.level_for(group, tile_id)
+            name = found[0].lower() if found else ""
+        if name not in ownmap.MISSIONS and name not in self.mine:
+            return {"problem": "this map isn't part of a mission of its own: open one from a mission first"}
+        if not self.mods:
+            return {"problem": "the game folder wasn't found"}
+        if not ownmap.script_folder(self.mods):
+            return {"problem": "a map of its own needs UE4SS in the game: install it (the Dungeons Mod Manager "
+                               "can), then build again"}
+        return self.build(own=name, door=mymaps.LOOKS_LIKE if name in self.mine else name)
 
     def unbuild(self):
-        """Take our mod out of the game. The moves stay in the project."""
-        target = self.mods / edits.PAK_NAME if self.mods else None
-        if not target or not target.is_file():
+        """Take our mods out of the game. The moves stay in the project."""
+        if not self.mods:
             return {"removed": None}
         try:
-            target.unlink()
+            removed = [name for name in (edits.PAK_NAME, ownmap.PAK_NAME) if self.take_pak(name)]
+            if ownmap.script_folder(self.mods):
+                ownmap.remove_script(ownmap.script_folder(self.mods))
         except PermissionError:
             return {"problem": "the game is using the mod file: close the game first"}
-        return {"removed": str(target)}
+        return {"removed": ", ".join(removed) or None}
 
     def placements(self, group, tile_id, tile, animations, systems, chests):
         """What the level puts into this tile while it is played, and which mobs it may send: (parts, mobs, problems)."""
@@ -1042,6 +1137,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(self.game.put_blocks(body["group"], body["id"], body["blocks"]))
             if self.path == "/api/build":
                 return self.send(self.game.build())
+            if self.path == "/api/newmap":
+                return self.send(self.game.new_map(body.get("name", "")))
+            if self.path == "/api/buildown":
+                return self.send(self.game.build_own(body["group"], body["id"], body.get("mission")))
             if self.path == "/api/unbuild":
                 return self.send(self.game.unbuild())
             return self.send({"error": "not found"}, status=404)
@@ -1106,7 +1205,8 @@ class Server(ThreadingHTTPServer):
     allow_reuse_address = sys.platform != "win32"
 
 
-def main():
+def make_server(argv=None):
+    """The viewer's server, ready to serve, its address and whether a browser was asked for."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--content", type=Path, help="your extracted Dungeons/Content folder")
     parser.add_argument("--setup", action="store_true", help="show the first-run screen, whatever is already there")
@@ -1114,7 +1214,7 @@ def main():
     parser.add_argument("--open", action="store_true", help="open the viewer in your browser")
     parser.add_argument("--project", type=Path, help="where your moves are saved (default: DevKit/Projects/mod.json)")
     parser.add_argument("--mods", type=Path, help="the game's ~mods folder (found by itself for Steam)")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     saved = firstrun.load()
     content = args.content or next((Path(c) for c in (saved.get("content"), DEFAULT_CONTENT)
                                     if firstrun.has_files(c)), None)
@@ -1140,7 +1240,12 @@ def main():
     address = f"http://127.0.0.1:{args.port}/"
     found = f"{len(Handler.game.groups)} object groups found" if Handler.game else "First run: set up in the browser"
     print(f"{found}. Viewer at {address}  (close this window to stop)")
-    if args.open:
+    return server, address, args.open
+
+
+def main():
+    server, address, wants_browser = make_server()
+    if wants_browser:
         webbrowser.open(address)
     server.serve_forever()
 

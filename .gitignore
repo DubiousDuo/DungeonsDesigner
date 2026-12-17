@@ -11,3 +11,9 @@ __pycache__/
 *.tmp
 Art/
 level-texts.txt
+# the built program and what it keeps beside itself
+/DungeonsDesigner.exe
+/build/
+/dist/
+/webview/
+/designer.log

@@ -2651,6 +2651,7 @@ function note(text, bad) {
   $('buildNote').className = bad ? 'bad' : '';
 }
 $('build').onclick = async () => {
+  if (tile?.group.startsWith('my_')) return $('buildOwn').onclick();    // a new map has no real one to replace
   note('Building…');
   try {
     await saving;
@@ -2658,6 +2659,40 @@ $('build').onclick = async () => {
     if (reply.problem) note(`Not built: ${reply.problem}.`, true);
     else if (reply.installed) note(`In the game folder: ${reply.installed}. Start the game (restart it if it was open).`);
     else note(`Built: ${reply.built}. The game folder wasn't found, so copy it into Paks\\~mods yourself.`);
+  } catch (error) { note(error.message, true); }
+};
+$('newMap').onclick = () => {
+  held.clear();
+  $('newMapName').value = $('newMapNote').textContent = '';
+  $('newMapBox').showModal();
+  $('newMapName').focus();
+};
+$('newMapCancel').onclick = () => $('newMapBox').close();
+$('newMapMake').onclick = async event => {
+  event.preventDefault();                       // stays open until the map is made
+  try {
+    const reply = await request('/api/newmap', { name: $('newMapName').value });
+    if (reply.problem) return $('newMapNote').textContent = `Not made: ${reply.problem}.`;
+    all = (await getJson('/api/tiles')).tiles;
+    $('newMapBox').close();
+    $('search').value = '';
+    around?.drop();
+    around = null;
+    $('wholeMap').value = '';
+    while (loading) await new Promise(done => setTimeout(done, 200));   // another map is still coming in
+    await open(reply.group, reply.id);
+  } catch (error) { $('newMapNote').textContent = error.message; }
+};
+$('buildOwn').onclick = async () => {
+  if (!tile) return note('Open a map first.', true);
+  note('Building…');
+  try {
+    await saving;
+    const reply = await request('/api/buildown', { group: tile.group, id: tile.id, mission: around?.mission });
+    if (reply.problem) return note(`Not built: ${reply.problem}.`, true);
+    const shared = reply.shared ? ' Moved props and objects live in files the real map shares, so they show there too.' : '';
+    note(`Your map is in the game. Restart the game, then pick ${reply.mission} on the mission map to play it. `
+      + `"Take mod out of game" gives the real one back.${shared}`);
   } catch (error) { note(error.message, true); }
 };
 $('unbuild').onclick = async () => {
@@ -3115,12 +3150,13 @@ function showList() {
   const words = $('search').value.toLowerCase().split(/\s+/).filter(Boolean);
   // with a whole map open and nothing searched for, the list is its tiles, in order
   const listed = around && !words.length ? around.list : all;
-  const found = listed.filter(t => words.every(w => `${t.group} ${t.id}`.toLowerCase().includes(w)));
+  const found = listed.filter(t => words.every(w => `${t.group} ${t.id} ${t.name || ''}`.toLowerCase().includes(w)));
   $('list').replaceChildren(...found.slice(0, 400).map(t => {
     const button = document.createElement('button');
     const note = document.createElement('small');
     note.textContent = ` ${t.group}`;
-    button.append(t.id, note);
+    if (t.name) note.textContent = ' my map';
+    button.append(t.name || t.id, note);
     button.className = tile && tile.id === t.id && tile.group === t.group ? 'on' : '';
     button.onclick = () => openAlone(t.group, t.id);
     return button;

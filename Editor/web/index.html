@@ -133,10 +133,19 @@
 </head>
 <body>
 <aside>
+  <button id="newMap" style="width:100%;margin-bottom:6px;background:#262935;color:inherit;border:1px solid #383b49;border-radius:4px;padding:5px;cursor:pointer;font:inherit;text-align:center">+ Create empty map…</button>
   <select id="wholeMap" style="width:100%;margin-bottom:6px;background:#262935;color:inherit;border:1px solid #383b49;border-radius:4px;padding:4px"><option value="">Whole map of a mission…</option></select>
   <input id="search" placeholder="Search tiles, e.g. lobby" autocomplete="off">
   <div id="list"></div>
 </aside>
+<dialog id="newMapBox" style="width:280px;background:#15161c;color:inherit;border:1px solid #383b49;border-radius:8px;padding:14px 18px">
+  <form method="dialog">
+    <h3 style="margin:0 0 8px;font-size:15px">New empty map</h3>
+    <input id="newMapName" maxlength="40" placeholder="Name it, e.g. Arena" autocomplete="off" style="width:100%;box-sizing:border-box">
+    <p id="newMapNote" style="color:#ff8f8f;margin:6px 0 0"></p>
+    <p style="margin:10px 0 0;text-align:right"><button id="newMapMake">Create</button> <button type="button" id="newMapCancel">Cancel</button></p>
+  </form>
+</dialog>
 <main>
   <canvas id="view"></canvas>
   <div id="travel"></div>
@@ -207,6 +216,7 @@
       <div id="here"></div>
       <div id="pieceList"></div>
       <button id="build" class="wide">Build mod</button>
+      <button id="buildOwn" class="wide" title="Your version of this mission's map, packed as a mission of its own. The real map's file is left as it is. Needs UE4SS.">Build as its own map</button>
       <button id="unbuild" class="wide">Take mod out of game</button>
       <div id="buildNote"></div>
     </div>
