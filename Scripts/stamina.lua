@@ -575,7 +575,9 @@ local function step(state)
         end)
     end
     if sprinting then
-        state.value, state.spent = state.value - SPRINT_COST * passed, now
+        if not rolling then     -- a roll has its own price: no sprint drain while it lasts
+            state.value, state.spent = state.value - SPRINT_COST * passed, now
+        end
     elseif now - state.spent >= REST then
         state.value = state.value + (state.refill or REFILL) * passed
     end
