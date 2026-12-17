@@ -123,11 +123,34 @@ local function texts(widget, work, depth)
     for i = 0, count - 1 do texts(widget:GetChildAt(i), work, depth + 1) end
 end
 
+-- Written to the log once for an Ultimate slot diamond: what its button is really showing behind the icon.
+local function describe(widget)
+    if told.diamond then return end
+    local function name(object) return valid(object) and object:GetFName():ToString() or "nothing" end
+    local button = widget.UMG_IconButton
+    local said = { "button " .. name(button) }
+    if valid(button) then
+        said[#said + 1] = "BgTexture " .. name(button.BgTexture)
+        local material = button.ButtonMaterial
+        said[#said + 1] = "ButtonMaterial " .. name(material)
+        pcall(function()
+            material.TextureParameterValues:ForEach(function(_, item)
+                local value = item:get()
+                said[#said + 1] = value.ParameterInfo.Name:ToString() .. "=" .. name(value.ParameterValue)
+            end)
+        end)
+    end
+    once("diamond", "diamond: " .. table.concat(said, ", "))
+end
+
 local PAINT = {
     slot = function(widget)
         local out = {}
         widget:GetEnchantmentType(out)
-        frame(widget.UMG_IconButton, ultimate[out.EnchantmentType] == true)
+        local want = ultimate[out.EnchantmentType] == true
+        once("type " .. tostring(out.EnchantmentType), "a diamond shows enchantment " .. tostring(out.EnchantmentType))
+        if want then describe(widget) end
+        frame(widget.UMG_IconButton, want)
     end,
     row = function(widget)
         if not valid(widget.EnchantmentName) then return end
@@ -142,27 +165,29 @@ local PAINT = {
     end,
 }
 
--- What is being painted right now, kept in a small file: after a crash it says where this script was.
-local function note(text)
-    local file = io.open(folder .. "/ultimate-last.txt", "w")
-    if not file then return end
-    file:write(os.date("%H:%M:%S "), text, "\n")
-    file:close()
-end
-
 -- Only a real widget on screen is touched. The game also holds templates of these widgets, and a widget that has
 -- been thrown away can leave its place to something else.
-local function live(kind, widget)
-    if widget:GetClass():GetFName():ToString() ~= MENUS[kind]:match("[^.]+$") then return false end
-    if not widget:GetFullName():find("/Engine/Transient", 1, true) then return false end
-    return widget:IsVisible()
+local function live(entry)
+    local widget = entry.widget
+    if widget:GetClass():GetFName():ToString() ~= MENUS[entry.kind]:match("[^.]+$") then return false end
+    if entry.real == nil then entry.real = widget:GetFullName():find("/Engine/Transient", 1, true) ~= nil end
+    return entry.real and widget:IsVisible()
 end
 
-local function paint(kind, widget)
-    note("painting the " .. kind .. " menu: " .. widget:GetFullName())
-    local ok, problem = pcall(PAINT[kind], widget)
-    note("idle")
-    if not ok then once("error " .. kind, "error in the " .. kind .. " menu: " .. tostring(problem)) end
+local function paint(entry)
+    local ok, problem = pcall(PAINT[entry.kind], entry.widget)
+    if not ok then once("error " .. entry.kind, "error in the " .. entry.kind .. " menu: " .. tostring(problem)) end
+end
+
+-- The words are repainted every frame, after the game has rewritten them and before the frame is drawn, so the
+-- game's "Powerful" is never seen. It borrows the character's own tick, as stamina does.
+local CHARACTER_TICK = "/Game/Actors/Characters/Player/BP_PlayerCharacter.BP_PlayerCharacter_C:ReceiveTick"
+local ticking = false
+
+local function everyFrame()
+    for _, entry in ipairs(watched) do
+        if entry.kind ~= "slot" and valid(entry.widget) and live(entry) then paint(entry) end
+    end
 end
 
 -- A menu's class only exists once the game has loaded it, so keep looking until each one is being watched.
@@ -187,12 +212,18 @@ local function step()
         if not next(names) then printedNames() end
     end
     looks = looks + 1
+    if not ticking then
+        ticking = pcall(RegisterHook, CHARACTER_TICK, function()
+            local ok, problem = pcall(everyFrame)
+            if not ok then once("frame", "error while painting: " .. tostring(problem)) end
+        end)
+    end
     for i = #watched, 1, -1 do
-        local kind, widget = watched[i].kind, watched[i].widget
-        if not valid(widget) then
+        local entry = watched[i]
+        if not valid(entry.widget) then
             table.remove(watched, i)
-        elseif live(kind, widget) then
-            paint(kind, widget)
+        elseif live(entry) then
+            paint(entry)
         end
     end
 end
