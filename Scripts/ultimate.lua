@@ -142,17 +142,28 @@ local PAINT = {
     end,
 }
 
-local function paint(kind, widget)
-    local ok, problem = pcall(PAINT[kind], widget)
-    if not ok then once("error " .. kind, "error in the " .. kind .. " menu: " .. tostring(problem)) end
+-- What is being painted right now, kept in a small file: after a crash it says where this script was.
+local function note(text)
+    local file = io.open(folder .. "/ultimate-last.txt", "w")
+    if not file then return end
+    file:write(os.date("%H:%M:%S "), text, "\n")
+    file:close()
 end
 
--- The game's own functions that redraw each menu part. Painting straight after them avoids a flash of pink.
-local REDRAWS = {
-    slot = { "UpdateGraphics", "ForceApplyAllStates", "RefreshButtonState", "OnRefreshButtonState" },
-    row = { "UpdateGraphics", "SetOptionTooltipWidget", "OnItemEnchantmentChanged" },
-    panel = { "UpdateData" },
-}
+-- Only a real widget on screen is touched. The game also holds templates of these widgets, and a widget that has
+-- been thrown away can leave its place to something else.
+local function live(kind, widget)
+    if widget:GetClass():GetFName():ToString() ~= MENUS[kind]:match("[^.]+$") then return false end
+    if not widget:GetFullName():find("/Engine/Transient", 1, true) then return false end
+    return widget:IsVisible()
+end
+
+local function paint(kind, widget)
+    note("painting the " .. kind .. " menu: " .. widget:GetFullName())
+    local ok, problem = pcall(PAINT[kind], widget)
+    note("idle")
+    if not ok then once("error " .. kind, "error in the " .. kind .. " menu: " .. tostring(problem)) end
+end
 
 -- A menu's class only exists once the game has loaded it, so keep looking until each one is being watched.
 local function watch()
@@ -163,12 +174,6 @@ local function watch()
             for _, widget in pairs(FindAllOf(path:match("[^.]+$")) or {}) do
                 watched[#watched + 1] = { kind = kind, widget = widget }
             end
-            for _, name in ipairs(REDRAWS[kind]) do
-                local hooked, why = pcall(RegisterHook, path .. ":" .. name, function(self)
-                    if next(names) then paint(kind, self:get()) end
-                end)
-                if not hooked then util.say("ultimate: could not hook " .. name .. ": " .. tostring(why)) end
-            end
             util.say("ultimate: watching the " .. kind .. " menu")
         end
     end
@@ -177,7 +182,7 @@ end
 local looks = 0
 
 local function step()
-    if looks % 20 == 0 then
+    if looks % 10 == 0 then
         watch()
         if not next(names) then printedNames() end
     end
@@ -186,7 +191,7 @@ local function step()
         local kind, widget = watched[i].kind, watched[i].widget
         if not valid(widget) then
             table.remove(watched, i)
-        elseif not widget:GetFullName():find("Default__") then
+        elseif live(kind, widget) then
             paint(kind, widget)
         end
     end
@@ -197,7 +202,7 @@ if not ok then
     util.say("ultimate: could not read rarity.txt: " .. tostring(problem))
 elseif next(ultimate) then
     local waiting = false
-    LoopAsync(100, function()
+    LoopAsync(200, function()
         if not waiting then             -- never more than one look queued for the game
             waiting = true
             util.onGame(function()
