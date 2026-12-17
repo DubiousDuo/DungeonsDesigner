@@ -76,6 +76,24 @@ local function picture(image, want, which)
     end
 end
 
+-- The slot diamond's frame is the background picture of the button inside it.
+local function frame(button, want)
+    if not valid(button) then return end
+    local shown = button.BgTexture
+    if not valid(shown) then return end
+    local which = "BaseSlot_powerful"
+    if want then
+        if shown:GetFName():ToString() ~= which then return end
+        local ours = texture(which)
+        if ours then
+            button:SetBgTexture(ours)
+            once("painted " .. which, "painted " .. which .. " blue")
+        end
+    elseif valid(textures[which]) and shown:GetAddress() == textures[which]:GetAddress() then
+        button:SetBgTexture(StaticFindObject(ART[which].game))
+    end
+end
+
 local function label(block, want)
     if not valid(block) then return end
     local address, text = block:GetAddress(), block:GetText():ToString()
@@ -109,17 +127,7 @@ local PAINT = {
     slot = function(widget)
         local out = {}
         widget:GetEnchantmentType(out)
-        local want = ultimate[out.EnchantmentType] == true
-        if want then
-            local function shows(image)
-                local shown = valid(image) and image.Brush.ResourceObject
-                return valid(shown) and shown:GetFName():ToString() or "nothing"
-            end
-            once("slot", "slot pictures: EnchantmentBg=" .. shows(widget.EnchantmentBg)
-                .. " ButtonImage=" .. shows(widget.ButtonImage))
-        end
-        picture(widget.EnchantmentBg, want, "BaseSlot_powerful")
-        picture(widget.ButtonImage, want, "BaseSlot_powerful")
+        frame(widget.UMG_IconButton, ultimate[out.EnchantmentType] == true)
     end,
     row = function(widget)
         if not valid(widget.EnchantmentName) then return end
@@ -134,6 +142,18 @@ local PAINT = {
     end,
 }
 
+local function paint(kind, widget)
+    local ok, problem = pcall(PAINT[kind], widget)
+    if not ok then once("error " .. kind, "error in the " .. kind .. " menu: " .. tostring(problem)) end
+end
+
+-- The game's own functions that redraw each menu part. Painting straight after them avoids a flash of pink.
+local REDRAWS = {
+    slot = { "UpdateGraphics", "ForceApplyAllStates", "RefreshButtonState", "OnRefreshButtonState" },
+    row = { "UpdateGraphics", "SetOptionTooltipWidget", "OnItemEnchantmentChanged" },
+    panel = { "UpdateData" },
+}
+
 -- A menu's class only exists once the game has loaded it, so keep looking until each one is being watched.
 local function watch()
     for kind, path in pairs(MENUS) do
@@ -143,6 +163,12 @@ local function watch()
             for _, widget in pairs(FindAllOf(path:match("[^.]+$")) or {}) do
                 watched[#watched + 1] = { kind = kind, widget = widget }
             end
+            for _, name in ipairs(REDRAWS[kind]) do
+                local hooked, why = pcall(RegisterHook, path .. ":" .. name, function(self)
+                    if next(names) then paint(kind, self:get()) end
+                end)
+                if not hooked then util.say("ultimate: could not hook " .. name .. ": " .. tostring(why)) end
+            end
             util.say("ultimate: watching the " .. kind .. " menu")
         end
     end
@@ -151,7 +177,7 @@ end
 local looks = 0
 
 local function step()
-    if looks % 10 == 0 then
+    if looks % 20 == 0 then
         watch()
         if not next(names) then printedNames() end
     end
@@ -161,8 +187,7 @@ local function step()
         if not valid(widget) then
             table.remove(watched, i)
         elseif not widget:GetFullName():find("Default__") then
-            local ok, problem = pcall(PAINT[kind], widget)
-            if not ok then once("error " .. kind, "error in the " .. kind .. " menu: " .. tostring(problem)) end
+            paint(kind, widget)
         end
     end
 end
@@ -172,7 +197,7 @@ if not ok then
     util.say("ultimate: could not read rarity.txt: " .. tostring(problem))
 elseif next(ultimate) then
     local waiting = false
-    LoopAsync(200, function()
+    LoopAsync(100, function()
         if not waiting then             -- never more than one look queued for the game
             waiting = true
             util.onGame(function()
