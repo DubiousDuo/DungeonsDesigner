@@ -18,8 +18,11 @@ local MENUS = {     -- the three parts of the menus that show an enchantment's r
 
 local folder = (package.searchpath("ultimate", package.path) or ""):gsub("\\", "/"):match("^(.*)/Scripts/")
 local ultimate, names = {}, {}          -- by enchantment number, and by the name the menus print
-local watched, seen = {}, {}            -- widgets to keep repainting; menu kinds already watched
-local textures, coloured, told = {}, {}, {}
+local coloured, told = {}, {}
+
+-- No game object is ever kept from one moment to the next: the game throws menus (and unused pictures) away, and
+-- reading one that has gone crashes it. What is needed is looked up afresh, or handed to us by the game.
+local loaded = {}                       -- our pictures, by where the game has them, not the objects themselves
 
 local function once(key, text)
     if told[key] then return end
@@ -47,16 +50,17 @@ local function printedNames()
     end
 end
 
-local function texture(which)
-    if not valid(textures[which]) then
-        local loader = StaticFindObject("/Script/Engine.Default__KismetRenderingLibrary")
-        textures[which] = loader:ImportFileAsTexture2D(util.controller(), folder .. "/Art/" .. ART[which].file)
-        if not valid(textures[which]) then
-            once("file " .. which, "could not load " .. ART[which].file)
-            return nil
-        end
+local function texture(which, context)
+    local made = loaded[which] and StaticFindObject(loaded[which])
+    if valid(made) then return made end
+    local loader = StaticFindObject("/Script/Engine.Default__KismetRenderingLibrary")
+    made = loader:ImportFileAsTexture2D(context, folder .. "/Art/" .. ART[which].file)
+    if not valid(made) then
+        once("file " .. which, "could not load " .. ART[which].file)
+        return nil
     end
-    return textures[which]
+    loaded[which] = made:GetFullName():match("^%S+%s+(.*)$")
+    return made
 end
 
 -- Put our picture on an image showing the game's, or the game's back if the image now shows something else's.
@@ -66,51 +70,13 @@ local function picture(image, want, which)
     if not valid(shown) then return end
     if want then
         if shown:GetFName():ToString() ~= which then return end
-        local ours = texture(which)
+        local ours = texture(which, image)
         if ours then
             image:SetBrushFromTexture(ours, false)
             once("painted " .. which, "painted " .. which .. " blue")
         end
-    elseif valid(textures[which]) and shown:GetAddress() == textures[which]:GetAddress() then
+    elseif shown:GetFullName():find("/Engine/Transient.Texture2D", 1, true) then     -- only ours is made like that
         image:SetBrushFromTexture(StaticFindObject(ART[which].game), false)
-    end
-end
-
-local function nameOf(object)
-    return valid(object) and object:GetFName():ToString() or "nothing"
-end
-
--- The pictures a material has been handed, as { slot name = picture }.
-local function handed(material)
-    local out = {}
-    pcall(function()
-        material.TextureParameterValues:ForEach(function(_, item)
-            local value = item:get()
-            out[value.ParameterInfo.Name:ToString()] = value.ParameterValue
-        end)
-    end)
-    return out
-end
-
--- The slot diamond's frame is behind the icon, on one of the button's own images: either as that image's picture,
--- or handed to the material the image is drawn with.
-local function frame(image, want)
-    if not valid(image) then return end
-    local which = "BaseSlot_powerful"
-    picture(image, want, which)
-    local material = image.Brush.ResourceObject
-    if not valid(material) or not material:GetClass():GetFName():ToString():find("MaterialInstanceDynamic") then return end
-    for slot, shown in pairs(handed(material)) do
-        local ours = textures[which]
-        if want and nameOf(shown) == which then
-            ours = texture(which)
-            if ours then
-                material:SetTextureParameterValue(FName(slot), ours)
-                once("handed " .. which, "painted the diamond blue (material slot " .. slot .. ")")
-            end
-        elseif not want and valid(ours) and valid(shown) and shown:GetAddress() == ours:GetAddress() then
-            material:SetTextureParameterValue(FName(slot), StaticFindObject(ART[which].game))
-        end
     end
 end
 
@@ -149,36 +115,14 @@ local function texts(widget, work, depth)
     for i = 0, count - 1 do texts(widget:GetChildAt(i), work, depth + 1) end
 end
 
-local PARTS = { "Bg", "Highlight", "Press", "shadow" }
-
--- Written to the log once for an Ultimate slot diamond: every picture it is made of.
-local function describe(widget)
-    if told.diamond then return end
-    local button, said = widget.UMG_IconButton, {}
-    local function add(label, image)
-        if not valid(image) then return end
-        local shown = image.Brush.ResourceObject
-        local text = label .. " " .. nameOf(shown)
-        if valid(shown) then
-            for slot, picture in pairs(handed(shown)) do text = text .. " [" .. slot .. "=" .. nameOf(picture) .. "]" end
-        end
-        said[#said + 1] = text
-    end
-    for _, part in ipairs(PARTS) do add(part, valid(button) and button[part]) end
-    add("ButtonImage", widget.ButtonImage)
-    add("EnchantmentBg", widget.EnchantmentBg)
-    once("diamond", "diamond: " .. table.concat(said, ", "))
-end
-
 local PAINT = {
     slot = function(widget)
         local out = {}
         widget:GetEnchantmentType(out)
-        local want = ultimate[out.EnchantmentType] == true
-        if want then describe(widget) end
         local button = widget.UMG_IconButton
-        if not valid(button) then return end
-        for _, part in ipairs(PARTS) do frame(button[part], want) end
+        if valid(button) then                       -- the diamond's frame is the picture behind the icon
+            picture(button.Bg, ultimate[out.EnchantmentType] == true, "BaseSlot_powerful")
+        end
     end,
     row = function(widget)
         if not valid(widget.EnchantmentName) then return end
@@ -193,42 +137,32 @@ local PAINT = {
     end,
 }
 
--- Only a real widget on screen is touched. The game also holds templates of these widgets, and a widget that has
--- been thrown away can leave its place to something else.
-local function live(entry)
-    local widget = entry.widget
-    if widget:GetClass():GetFName():ToString() ~= MENUS[entry.kind]:match("[^.]+$") then return false end
-    if entry.real == nil then entry.real = widget:GetFullName():find("/Engine/Transient", 1, true) ~= nil end
-    return entry.real and widget:IsVisible()
+-- Only a real widget on screen is touched: the game also holds templates of them.
+local function live(kind, widget)
+    return widget:GetClass():GetFName():ToString() == MENUS[kind]:match("[^.]+$")
+        and widget:GetFullName():find("/Engine/Transient", 1, true) ~= nil
+        and widget:IsVisible()
 end
 
-local function paint(entry)
-    local ok, problem = pcall(PAINT[entry.kind], entry.widget)
-    if not ok then once("error " .. entry.kind, "error in the " .. entry.kind .. " menu: " .. tostring(problem)) end
-end
-
--- The words are repainted every frame, after the game has rewritten them and before the frame is drawn, so the
--- game's "Powerful" is never seen. It borrows the character's own tick, as stamina does.
-local CHARACTER_TICK = "/Game/Actors/Characters/Player/BP_PlayerCharacter.BP_PlayerCharacter_C:ReceiveTick"
-local ticking = false
-
-local function everyFrame()
-    for _, entry in ipairs(watched) do
-        if entry.kind ~= "slot" and valid(entry.widget) and live(entry) then paint(entry) end
+-- Repaint everything that is on screen now.
+local function pass()
+    for kind, path in pairs(MENUS) do
+        for _, widget in pairs(FindAllOf(path:match("[^.]+$")) or {}) do
+            if valid(widget) and live(kind, widget) then
+                local ok, problem = pcall(PAINT[kind], widget)
+                if not ok then once("error " .. kind, "error in the " .. kind .. " menu: " .. tostring(problem)) end
+            end
+        end
     end
 end
 
--- A menu's class only exists once the game has loaded it, so keep looking until each one is being watched.
-local function watch()
-    for kind, path in pairs(MENUS) do
-        if not seen[kind] and valid(StaticFindObject(path)) then
-            seen[kind] = true
-            NotifyOnNewObject(path, function(widget) watched[#watched + 1] = { kind = kind, widget = widget } end)
-            for _, widget in pairs(FindAllOf(path:match("[^.]+$")) or {}) do
-                watched[#watched + 1] = { kind = kind, widget = widget }
-            end
-            util.say("ultimate: watching the " .. kind .. " menu")
-        end
+-- A few passes shortly after the game writes to one of these menus, and none otherwise.
+local due = {}
+
+local function tick()
+    if due[1] and os.clock() >= due[1] then
+        table.remove(due, 1)
+        pass()
     end
 end
 
@@ -236,13 +170,20 @@ end
 -- whenever in the frame the menu was rebuilt.
 local rewriting = false
 
+local WRITTEN = { EnchantmentName = true, EnchantmentRarity = true, EnchantCountLabel = true, Name = true }
+local OURS = {}
+for _, path in pairs(MENUS) do OURS[path:match("[^.]+$")] = true end
+
 local function written(context)
     local block = context:get()
-    local name = block:GetFName():ToString()
-    if name ~= "EnchantmentRarity" and name ~= "EnchantmentName" then return end
+    if not WRITTEN[block:GetFName():ToString()] then return end
     local owner = block:GetOuter():GetOuter()           -- the text block's widget tree, then the widget
-    if not valid(owner) or owner:GetClass():GetFName():ToString() ~= "UMG_EnchantmentSlot_C" then return end
-    PAINT.row(owner)
+    if not valid(owner) then return end
+    local class = owner:GetClass():GetFName():ToString()
+    if not OURS[class] then return end
+    if class == "UMG_EnchantmentSlot_C" then PAINT.row(owner) end      -- at once, so "Powerful" is never drawn
+    local now = os.clock()
+    due = { now + 0.05, now + 0.3, now + 1.0 }
 end
 
 local function recoloured(context)
@@ -256,7 +197,7 @@ end
 -- Run our own code straight after one of the game's text functions. Our own calls inside it are not caught again.
 local function after(name, work)
     local hooked, why = pcall(RegisterHook, "/Script/UMG.TextBlock:" .. name, function() end, function(context)
-        if rewriting or not next(names) then return end
+        if rewriting then return end
         rewriting = true
         local ok, problem = pcall(work, context)
         rewriting = false
@@ -265,46 +206,28 @@ local function after(name, work)
     if not hooked then util.say("ultimate: could not hook " .. name .. ": " .. tostring(why)) end
 end
 
-local looks = 0
-
-local function step()
-    if looks % 10 == 0 then
-        watch()
-        if not next(names) then printedNames() end
-    end
-    looks = looks + 1
-    if not ticking then
-        ticking = pcall(RegisterHook, CHARACTER_TICK, function()
-            local ok, problem = pcall(everyFrame)
-            if not ok then once("frame", "error while painting: " .. tostring(problem)) end
-        end)
-    end
-    for i = #watched, 1, -1 do
-        local entry = watched[i]
-        if not valid(entry.widget) then
-            table.remove(watched, i)
-        elseif live(entry) then
-            paint(entry)
-        end
-    end
-end
-
 local ok, problem = pcall(readList)
 if not ok then
     util.say("ultimate: could not read rarity.txt: " .. tostring(problem))
 elseif next(ultimate) then
-    after("SetText", written)
+    after("SetText", function(context)
+        if not next(names) then printedNames() end
+        written(context)
+    end)
     after("SetColorAndOpacity", recoloured)
 
-    local waiting = false
-    LoopAsync(200, function()
-        if not waiting then             -- never more than one look queued for the game
-            waiting = true
-            util.onGame(function()
-                waiting = false
-                if util.pawn() then step() end
-            end)
-        end
+    -- The later passes ride on the character's own tick, which only exists once a level has loaded.
+    local hooked = false
+    LoopAsync(2000, function()
+        if hooked then return true end          -- true ends the loop
+        util.onGame(function()
+            if hooked or not util.pawn() then return end
+            hooked = pcall(RegisterHook,
+                "/Game/Actors/Characters/Player/BP_PlayerCharacter.BP_PlayerCharacter_C:ReceiveTick", function()
+                    local fine, trouble = pcall(tick)
+                    if not fine then once("tick", "error while painting: " .. tostring(trouble)) end
+                end)
+        end)
         return false
     end)
 end

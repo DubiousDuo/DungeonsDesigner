@@ -22,7 +22,7 @@ local kept = nil
 function util.controller()
     if kept and kept:IsValid() then
         local pawn = kept.Pawn
-        if pawn and pawn:IsValid() then return kept end
+        if type(pawn) == "userdata" and pawn:IsValid() then return kept end    -- a discarded one gives junk
     end
     kept = UEHelpers.GetPlayerController()
     if not kept or not kept:IsValid() then return nil end
