@@ -1,12 +1,17 @@
 -- "Ultimate" enchantments: the ones rarity.txt charges extra for (Powerful with +points). The game knows only
 -- Common and Powerful, so they stay Powerful to it, and here the menus are repainted: blue slot diamond, blue
--- badge, and "Ultimate" instead of "Powerful". The pictures are PNGs in the mod's Art folder.
+-- badge and glow, and "Ultimate" instead of "Powerful". The pictures and videos are in the mod's Art folder.
 local util = require("util")
 
 local UI = "/Game/UI/Materials/Inventory2/Enchantment/"
 local ART = {       -- where the game's own picture is, and ours to put in its place
     BaseSlot_powerful = { game = UI .. "Slots/BaseSlot_powerful.BaseSlot_powerful", file = "BaseSlot_ultimate.png" },
     powerful_icon = { game = UI .. "Inspector/powerful_icon.powerful_icon", file = "ultimate_icon.png" },
+}
+local MOVIES = "/Game/Movies/Inventory/"
+local VIDEOS = {    -- the looping videos around a diamond, by their widget's name: the game's source and our file
+    UMG_Video = { game = "anim_purple_active_platform_source", file = "glow_ultimate.mp4" },      -- the cloud
+    UMG_VideoPower = { game = "anim_powerful_platform_source", file = "frame_ultimate.mp4" },     -- the flames
 }
 local BLUE = { SpecifiedColor = { R = 0.0, G = 0.67, B = 0.77, A = 1.0 }, ColorUseRule = 0 }
 
@@ -80,6 +85,45 @@ local function picture(image, want, which)
     end
 end
 
+-- A video is played from a "media source" object: ours is one that points at a file of our own.
+local function media(file, context)
+    local made = loaded[file] and StaticFindObject(loaded[file])
+    if valid(made) then return made end
+    local there = io.open(folder .. "/Art/" .. file, "rb")
+    if not there then
+        once("file " .. file, "there is no " .. file)
+        return nil
+    end
+    there:close()
+    local name = "DevKitVideo" .. math.random(1000000000)
+    made = StaticConstructObject(StaticFindObject("/Script/MediaAssets.FileMediaSource"),
+        StaticFindObject("/Engine/Transient"), FName(name))
+    if not valid(made) then
+        once("file " .. file, "could not make a media source for " .. file)
+        return nil
+    end
+    made:SetFilePath(folder .. "/Art/" .. file)
+    loaded[file] = "/Engine/Transient." .. name
+    return made
+end
+
+-- Have a video widget play ours, or the game's again if the diamond now shows something else.
+local function play(video, want, ours)
+    if not valid(video) then return end
+    local now = video.MediaSource
+    if not valid(now) then return end
+    local name = now:GetFName():ToString()
+    if want and name == ours.game then
+        local source = media(ours.file, video)
+        if source then
+            video:SetMediaSource(source)
+            once("playing " .. ours.file, "playing " .. ours.file)
+        end
+    elseif not want and name:find("^DevKitVideo") then
+        video:SetMediaSource(StaticFindObject(MOVIES .. ours.game .. "." .. ours.game))
+    end
+end
+
 local function label(block, want)
     if not valid(block) then return end
     local address, text = block:GetAddress(), block:GetText():ToString()
@@ -119,10 +163,12 @@ local PAINT = {
     slot = function(widget)
         local out = {}
         widget:GetEnchantmentType(out)
+        local want = ultimate[out.EnchantmentType] == true
         local button = widget.UMG_IconButton
         if valid(button) then                       -- the diamond's frame is the picture behind the icon
-            picture(button.Bg, ultimate[out.EnchantmentType] == true, "BaseSlot_powerful")
+            picture(button.Bg, want, "BaseSlot_powerful")
         end
+        for which, ours in pairs(VIDEOS) do play(widget[which], want, ours) end
     end,
     row = function(widget)
         if not valid(widget.EnchantmentName) then return end
