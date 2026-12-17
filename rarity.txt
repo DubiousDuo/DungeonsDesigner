@@ -1,0 +1,4 @@
+# Enchantments made Powerful (costs more to upgrade) or common. The mod manager applies this when you Launch.
+# One per line: the enchantment's number, then powerful or common.
+129 powerful    # Acrobat
+134 common      # Multi-Roll, shown as Quick Recovery
