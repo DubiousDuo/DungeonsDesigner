@@ -30,7 +30,7 @@ local function kinds()
     local list = {}
     StaticFindObject("/Script/Dungeons.EEnchantmentTypeID"):ForEachName(function(label, value)
         local name = label:ToString():match("([^:]+)$")
-        if value > 0 and not name:find("MAX$") then list[#list + 1] = { id = value, name = name } end
+        if value > 0 and not name:find("MAX$") and name ~= "Last" then list[#list + 1] = { id = value, name = name } end
     end)
     return list
 end
@@ -69,9 +69,11 @@ end
 local function put(kind)
     local found, why = item()
     if not found then return why end
-    if found:IsNetherite() then util.say("item: already gilded with " .. written(found.Item.NetheriteEnchantData)) end
-    local done = found:GildItem({ TypeID = kind.id, Level = level, Category = game():GetEnchantmentTypeCategory(kind.id),
-        Source = NETHERITE, InvestedPoints = 0 })
+    if found:IsNetherite() then
+        return "your " .. SLOTS[slot].name .. " is already gilded, and the game will not gild it again: pick another item"
+    end
+    -- as the game's own gildings are stored: no category and no points
+    local done = found:GildItem({ TypeID = kind.id, Level = level, Category = 0, Source = NETHERITE, InvestedPoints = 0 })
     util.say("item: GildItem(" .. kind.name .. " " .. level .. ") said " .. tostring(done))
     if not done then return "the game refused to gild that item" end
     return "gilded your " .. SLOTS[slot].name .. " with " .. kind.name .. " " .. ROMAN[level]
