@@ -28,6 +28,18 @@ function Menu.removeOldOverlays()
     end
 end
 
+-- The inventory pauses the game, and there the arrow keys move its own selection: so WASD steers this menu while the
+-- game is paused, and the arrows while it is not.
+local function paused()
+    local pawn = util.pawn()
+    return pawn ~= nil and StaticFindObject("/Script/Engine.Default__GameplayStatics"):IsGamePaused(pawn)
+end
+
+-- Whether these keys (letters: WASD, or else the arrows) are the ones steering the menu just now.
+function Menu.takes(letters)
+    return open and paused() == letters
+end
+
 local function buildOverlay()
     if valid(widget) and valid(label) then return true end
     local instance = UEHelpers.GetGameInstance()
@@ -57,7 +69,8 @@ local function text()
         lines[#lines + 1] = string.format("   (%d of %d)", page.index, #page.items)
     end
     lines[#lines + 1] = ""
-    lines[#lines + 1] = "Up/Down move  Right select  Left back  F2 close  End repeat"
+    lines[#lines + 1] = paused() and "W/S move  D select  A back  F2 close  End repeat"
+        or "Up/Down move  Right select  Left back  F2 close  End repeat"
     if status ~= "" then lines[#lines + 1] = status end
     return table.concat(lines, "\n")
 end

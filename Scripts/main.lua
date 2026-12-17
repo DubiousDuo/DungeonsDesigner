@@ -27,12 +27,18 @@ local function key(name, work)
     RegisterKeyBind(Key[name], function() util.onGame(work) end)
 end
 
+-- arrows in play, WASD while paused (see menu.lua)
+local function steer(arrow, letter, work)
+    key(arrow, function() if menu.takes(false) then work() end end)
+    key(letter, function() if menu.takes(true) then work() end end)
+end
+
 key("F2", menu.toggle)
-key("UP_ARROW", function() menu.move(-1) end)
-key("DOWN_ARROW", function() menu.move(1) end)
-key("RIGHT_ARROW", menu.select)
+steer("UP_ARROW", "W", function() menu.move(-1) end)
+steer("DOWN_ARROW", "S", function() menu.move(1) end)
+steer("RIGHT_ARROW", "D", menu.select)
+steer("LEFT_ARROW", "A", menu.back)
 key("RETURN", menu.select)
-key("LEFT_ARROW", menu.back)
 key("END", menu.again)
 
 util.onGame(menu.removeOldOverlays)
