@@ -7,6 +7,10 @@ local UI = "/Game/UI/Materials/Inventory2/Enchantment/"
 local ART = {       -- where the game's own picture is, and ours to put in its place
     BaseSlot_powerful = { game = UI .. "Slots/BaseSlot_powerful.BaseSlot_powerful", file = "BaseSlot_ultimate.png" },
     powerful_icon = { game = UI .. "Inspector/powerful_icon.powerful_icon", file = "ultimate_icon.png" },
+    behind_slots_glowbehindicon = {         -- the glow behind the diamonds (every rarity has the purple one)
+        game = "/Game/UI/Materials/Inventory2/Enchantment2/behind_slots_glowbehindicon.behind_slots_glowbehindicon",
+        file = "behind_slots_ultimate_glowbehindicon.png",
+    },
 }
 local BLUE = { SpecifiedColor = { R = 0.0, G = 0.67, B = 0.77, A = 1.0 }, ColorUseRule = 0 }
 
@@ -126,7 +130,9 @@ local PAINT = {
     end,
     row = function(widget)
         if not valid(widget.EnchantmentName) then return end
-        label(widget.EnchantmentRarity, names[widget.EnchantmentName:GetText():ToString()] == true)
+        local want = names[widget.EnchantmentName:GetText():ToString()] == true
+        picture(widget.BehindGlow, want, "behind_slots_glowbehindicon")
+        label(widget.EnchantmentRarity, want)
     end,
     panel = function(widget)
         local big = widget.UMG_EnchantmentBigIcon
@@ -170,10 +176,11 @@ local function after(name, work)
     if not hooked then util.say("ultimate: could not hook " .. name .. ": " .. tostring(why)) end
 end
 
--- The diamonds and the side panel are painted from their own blueprint functions, on the very widget that is
+-- The diamonds, the rows and the side panel are painted from their own blueprint functions, on the very widget that is
 -- running them: nothing has to be searched for, and it cannot be a widget that has been thrown away. A widget's
 -- Tick only runs while it is on screen, and catches the frame being put back by a hover or a click.
 local REDRAWS = {
+    row = { "UpdateGraphics", "SetItem", "OnItemEnchantmentChanged" },
     slot = { "Tick", "UpdateGraphics" },
     panel = { "UpdateData", "SetItemAndEnchantmentIndex" },
 }
