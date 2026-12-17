@@ -200,7 +200,7 @@ local function components(pawn)
     local names = {}
     local class = lookup("/Script/Dungeons.GearUtil")
     if not class then return names end
-    local list = pawn:K2_GetComponentsByClass(class)
+    local list = pawn:GetComponentsByClass(class)
     local function add(element)
         local one = element
         pcall(function() one = element:get() end)
