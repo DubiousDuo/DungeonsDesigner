@@ -9,6 +9,8 @@ local GAMES_III = "/Game/UI/Materials/Inventory2/Enchantment/Inspector2/visual_p
 local SLOT = "/Game/UI/Inventory/Enchantment2/UMG_EnchantmentSelectedWidget.UMG_EnchantmentSelectedWidget_C"
 local ICON = "/Game/UI/Inventory/Inspector2/UMG_EnchantmentBigIcon.UMG_EnchantmentBigIcon_C"
 
+local FRAME = "/Game/UI/Inventory/Inspector2/UMG_EnchantmentBigFrame.UMG_EnchantmentBigFrame_C"
+
 local folder = (package.searchpath("numerals", package.path) or ""):gsub("\\", "/"):match("^(.*)/Scripts/")
 local loaded = {}           -- our pictures by their names in the game, never the objects themselves
 local told = {}
@@ -49,7 +51,17 @@ local function badge(widget)
     end
 end
 
--- The big one. Its third picture is shown for anything past III, so that is the one we change.
+-- The frame behind the big icon has one for each level up to III, and falls back to the plain one past that.
+local function frame(widget)
+    if not valid(widget) or not NUMERAL[widget.Level] then return end
+    local switcher = widget.IconFrameSwitcher
+    if valid(switcher) then
+        switcher:SetActiveWidgetIndex(3)        -- the frames are numbered from 0, so this is III
+        once("frame", "kept the III frame")
+    end
+end
+
+-- The big numeral. Its third picture is shown for anything past III, so that is the one we change.
 local function plate(icon)
     local widget = icon.UMG_EnchantmentBigLevelPlate
     if not valid(widget) then return end
@@ -73,5 +85,9 @@ end
 
 for _, name in ipairs({ "Tick", "UpdateGraphics" }) do menuhooks.add("numerals", SLOT .. ":" .. name, badge) end
 for _, name in ipairs({ "SetTypeAndLevel", "SetLevel", "UpdateGraphics" }) do
-    menuhooks.add("numerals", ICON .. ":" .. name, plate)
+    menuhooks.add("numerals", ICON .. ":" .. name, function(icon)
+        plate(icon)
+        frame(icon.UMG_EnchantmentBigFrame)
+    end)
 end
+for _, name in ipairs({ "SetLevel", "UpdateGraphics" }) do menuhooks.add("numerals", FRAME .. ":" .. name, frame) end
