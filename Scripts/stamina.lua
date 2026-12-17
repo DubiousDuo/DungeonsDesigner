@@ -364,7 +364,7 @@ local function cut(sweep, gone, now)
     if gone then
         local height = 0
         pcall(function()
-            height = StaticFindObject("/Script/UMG.Default__SlateBlueprintLibrary"):GetLocalSize(sweep:GetCachedGeometry()).Y
+            height = lookup("/Script/UMG.Default__SlateBlueprintLibrary"):GetLocalSize(sweep:GetCachedGeometry()).Y
         end)
         local measured = height > 1
         if not measured then height = icon.Brush.ImageSize.Y end
@@ -422,7 +422,7 @@ local function fill(button, lite, share, off)
     pcall(noFlash, sweep, off)
     local material, collection = sweep.IconDynamicMaterial, lookup(CLOCK)
     if not valid(material) or not collection then return end
-    local now = StaticFindObject("/Script/Engine.Default__KismetMaterialLibrary")
+    local now = lookup("/Script/Engine.Default__KismetMaterialLibrary")
         :GetScalarParameterValue(button, collection, FName("GameTime"))
     cut(sweep, not off and 1 - share or nil, now)
     local done = FILL_REVERSED and share or 1 - share       -- 0: line at the top, 1: at the bottom
@@ -555,6 +555,7 @@ local function step(state)
     if not state.gearAt or now - state.gearAt >= 1 then    -- gear can be changed at any moment
         state.gearAt = now
         try(state, "gear", function() readGear(state, pawn) end)
+        try(state, "out of breath", function() breath(true) end)    -- stays changed, so no need every frame
     end
 
     local rolling = false
@@ -596,7 +597,6 @@ local function step(state)
         if moving.DodgeCharges ~= most then moving.DodgeCharges = most end
     end)
     try(state, "no rolling", function() stopRolls(state, pawn, moving) end)
-    try(state, "out of breath", function() breath(true) end)
     try(state, "roll sound", function() muteRoll(state.exhausted) end)
     try(state, "speed", function()
         setSpeed(state, pawn, state.exhausted and TIRED_SPEED or sprinting and SPRINT_SPEED or 1)
@@ -604,8 +604,14 @@ local function step(state)
     try(state, "sweat", function() sweat(state, pawn, state.exhausted) end)
     try(state, "button", function()
         findButtons(state)
+        local share = state.value / MAX
         for _, one in ipairs(state.buttons or {}) do
-            if valid(one.widget) then paintButton(state, one.widget, one.lite) end
+            -- Redrawn only when the stamina has moved. The game's own redraws are caught by the hooks above, and
+            -- a few times a second covers anything they miss.
+            if (not one.share or math.abs(share - one.share) > 0.001 or now >= one.again) and valid(one.widget) then
+                paintButton(state, one.widget, one.lite)
+                one.share, one.again = share, now + 0.2
+            end
         end
     end)
 end
