@@ -9,6 +9,7 @@ local tests = require("tests")
 local stamina = require("stamina")
 local controls = require("controls")
 require("jump")                        -- Space jumps
+require("ultimate")                    -- enchantments that cost extra are shown as Ultimate
 
 menu.setRoot({ title = "DevKit", items = {
     { label = "Spawn", page = spawn.page },
