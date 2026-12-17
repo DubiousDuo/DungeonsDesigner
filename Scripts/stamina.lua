@@ -218,15 +218,15 @@ local function components(pawn)
 end
 
 local function readGear(state, pawn)
-    local cost, refill, worn = 1, 1, {}
+    local cost, jump, refill, worn = 1, 1, 1, {}
     for _, one in ipairs(components(pawn)) do
         local level = math.max(1, math.min(3, one.level))
         if one.name:find("DodgeCooldownIncrease", 1, true) then cost = cost * HEAVY_COST
-        elseif one.name:find("Acrobat", 1, true) then cost = cost * ACROBAT_COST[level]
+        elseif one.name:find("Acrobat", 1, true) then cost, jump = cost * ACROBAT_COST[level], jump * ACROBAT_COST[level]
         elseif one.name:find("MultiDodge", 1, true) then refill = math.max(refill, MULTIROLL_REFILL[level]) end
         worn[#worn + 1] = one.name .. (one.level > 0 and " " .. one.level or "")
     end
-    state.rollCost, state.refill = ROLL_COST * cost, REFILL * refill
+    state.rollCost, state.refill, state.jumpShare = ROLL_COST * cost, REFILL * refill, jump
     table.sort(worn)
     local said = string.format("roll costs %.0f, refill %.0f a second; wearing: %s", state.rollCost, state.refill,
         #worn > 0 and table.concat(worn, ", ") or "nothing found")
@@ -682,7 +682,7 @@ end
 function stamina.spend(cost)
     if not run then return true end
     if run.exhausted then return false end
-    run.value, run.spent = math.max(0, run.value - cost), os.clock()
+    run.value, run.spent = math.max(0, run.value - cost * (run.jumpShare or 1)), os.clock()   -- Acrobat
     if run.value <= 0 then run.exhausted = true end
     return true
 end
