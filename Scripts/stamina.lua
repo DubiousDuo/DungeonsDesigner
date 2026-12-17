@@ -619,6 +619,7 @@ end
 -- ---- what drives it ----------------------------------------------------------
 -- Your character's blueprint already runs a function every frame, so the stamina rides on that. It can only be
 -- hooked once the blueprint is loaded, which is why this waits until stamina is switched on.
+-- There is no timer beside it: a timer runs its Lua on another thread, and that is suspected of crashing the game.
 local CHARACTER_TICK = "/Game/Actors/Characters/Player/BP_PlayerCharacter.BP_PlayerCharacter_C:ReceiveTick"
 local ticking = false
 
@@ -639,31 +640,15 @@ local function hookTick()
         end)
     end)
     ticking = ok
-    if not ok then util.say("stamina: could not hook the character's tick, using a timer: " .. tostring(problem)) end
+    if not ok then util.say("stamina: could not hook the character's tick: " .. tostring(problem)) end
 end
 
 -- ---- on and off --------------------------------------------------------------
 local function start()
-    local state = { value = MAX, spent = 0, exhausted = false, told = {}, busy = false }
+    local state = { value = MAX, spent = 0, exhausted = false, told = {} }
     run = state
     util.onGame(hookTick)
     util.onGame(hookButton)
-    -- the timer is only for when the game's tick is not reaching us
-    LoopAsync(TICK, function()
-        if run ~= state then return true end        -- true ends the loop
-        if not state.busy and os.clock() - (state.ticked or 0) > 0.25 then
-            state.busy = true                       -- never queue a second step behind a slow one
-            util.onGame(function()
-                -- paused, the character does not tick either: that is not a reason to step in
-                local pawn = util.pawn()
-                local paused = pawn
-                    and StaticFindObject("/Script/Engine.Default__GameplayStatics"):IsGamePaused(pawn)
-                if run == state and not paused then try(state, "step", function() step(state) end) end
-                state.busy = false
-            end)
-        end
-        return false
-    end)
     return "stamina on: roll, and hold Left Shift to sprint"
 end
 

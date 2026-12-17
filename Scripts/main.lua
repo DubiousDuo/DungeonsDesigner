@@ -28,9 +28,18 @@ local function key(name, work)
 end
 
 -- arrows in play, WASD while paused (see menu.lua)
+-- A key press runs on a thread of its own, and W A S D are pressed all the time: nothing is sent to the game unless
+-- the menu is open.
 local function steer(arrow, letter, work)
-    key(arrow, function() if menu.takes(false) then work() end end)
-    key(letter, function() if menu.takes(true) then work() end end)
+    local function press(name, letters)
+        RegisterKeyBind(Key[name], function()
+            if menu.isOpen() then
+                util.onGame(function() if menu.takes(letters) then work() end end)
+            end
+        end)
+    end
+    press(arrow, false)
+    press(letter, true)
 end
 
 key("F2", menu.toggle)

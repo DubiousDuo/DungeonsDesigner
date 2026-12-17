@@ -120,6 +120,7 @@ local function play(video, want, ours)
             once("playing " .. ours.file, "playing " .. ours.file)
         end
     elseif not want and name:find("^DevKitVideo") then
+        once("restoring " .. ours.file, "putting back the game's video after " .. ours.file)
         video:SetMediaSource(StaticFindObject(MOVIES .. ours.game .. "." .. ours.game), true)
     end
 end

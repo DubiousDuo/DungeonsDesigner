@@ -28,11 +28,19 @@ function Menu.removeOldOverlays()
     end
 end
 
--- The inventory pauses the game, and there the arrow keys move its own selection: so WASD steers this menu while the
--- game is paused, and the arrows while it is not.
+-- In the inventory, and in pause menus, the arrow keys move the game's own selection: so WASD steers this menu there,
+-- and the arrows everywhere else.
 local function paused()
     local pawn = util.pawn()
-    return pawn ~= nil and StaticFindObject("/Script/Engine.Default__GameplayStatics"):IsGamePaused(pawn)
+    if pawn and StaticFindObject("/Script/Engine.Default__GameplayStatics"):IsGamePaused(pawn) then return true end
+    for _, hud in pairs(FindAllOf("UMG_InventoryHUD_C") or {}) do
+        if valid(hud) and hud:IsVisible() then return true end
+    end
+    return false
+end
+
+function Menu.isOpen()
+    return open
 end
 
 -- Whether these keys (letters: WASD, or else the arrows) are the ones steering the menu just now.
