@@ -18,6 +18,10 @@ local TIRED_SPEED = 0.6
 local FILL_REVERSED = false -- flip if the roll button's icon empties as stamina fills
 local SPRINT_KEYS = { "LeftShift", "Gamepad_LeftThumbstick" }      -- held down
 local TICK = 50             -- milliseconds
+-- What gear that changed the roll cooldown does to stamina instead
+local HEAVY_COST = 2.0                  -- "100% longer roll cooldown": rolls cost this many times as much
+local ACROBAT_COST = { 0.75, 0.6, 0.5 }  -- Acrobat I, II, III: rolls cost this share
+local MULTIROLL_REFILL = { 1.25, 1.5, 1.75 }  -- Multi-Roll I, II, III: stamina comes back this much faster
 
 -- The game puts its out-of-breath effect on after a roll, and puts it straight back if it is taken off. So it
 -- is not fought: the effect itself is given next to no length while there is stamina.
@@ -188,6 +192,48 @@ local function try(state, name, work)
         util.say("stamina, " .. name .. ": " .. tostring(problem))
     end
     return ok
+end
+
+-- ---- gear ----------------------------------------------------------------------
+-- Each enchantment and armour property you are wearing is a component on your character, named after itself.
+local function components(pawn)
+    local names = {}
+    local class = lookup("/Script/Dungeons.GearUtil")
+    if not class then return names end
+    local list = pawn:K2_GetComponentsByClass(class)
+    local function add(element)
+        local one = element
+        pcall(function() one = element:get() end)
+        if not valid(one) then return end
+        local level = 0
+        pcall(function() level = tonumber(one.Level) or 0 end)      -- armour properties have none
+        names[#names + 1] = { name = one:GetClass():GetFName():ToString(), level = level }
+    end
+    if type(list) == "table" then
+        for _, element in ipairs(list) do add(element) end
+    else
+        list:ForEach(function(_, element) add(element) end)
+    end
+    return names
+end
+
+local function readGear(state, pawn)
+    local cost, refill, worn = 1, 1, {}
+    for _, one in ipairs(components(pawn)) do
+        local level = math.max(1, math.min(3, one.level))
+        if one.name:find("DodgeCooldownIncrease", 1, true) then cost = cost * HEAVY_COST
+        elseif one.name:find("Acrobat", 1, true) then cost = cost * ACROBAT_COST[level]
+        elseif one.name:find("MultiDodge", 1, true) then refill = math.max(refill, MULTIROLL_REFILL[level]) end
+        worn[#worn + 1] = one.name .. (one.level > 0 and " " .. one.level or "")
+    end
+    state.rollCost, state.refill = ROLL_COST * cost, REFILL * refill
+    table.sort(worn)
+    local said = string.format("roll costs %.0f, refill %.0f a second; wearing: %s", state.rollCost, state.refill,
+        #worn > 0 and table.concat(worn, ", ") or "nothing found")
+    if said ~= state.gearSaid then          -- only when something changes
+        state.gearSaid = said
+        util.say("stamina: " .. said)
+    end
 end
 
 -- ---- the roll button ---------------------------------------------------------
@@ -494,6 +540,7 @@ local function step(state)
         state.pawn, state.written, state.drops, state.rolling = pawn:GetFullName(), nil, nil, false
         state.search, state.searches = nil, 0
         copied, describe = {}, 2
+        state.gearAt = nil
         state.maxCharges = math.max(1, moving.MaxDodgeCharges)     -- never put back a nought of our own
     end
 
@@ -501,10 +548,15 @@ local function step(state)
     local passed = math.min(now - (state.last or now), 0.25)
     state.last = now
 
+    if not state.gearAt or now - state.gearAt >= 1 then    -- gear can be changed at any moment
+        state.gearAt = now
+        try(state, "gear", function() readGear(state, pawn) end)
+    end
+
     local rolling = false
     try(state, "rolls", function() rolling = pawn:IsDodgeRolling() end)
     if rolling and not state.rolling and not state.exhausted then       -- a stopped roll costs nothing
-        state.value, state.spent = state.value - ROLL_COST, now
+        state.value, state.spent = state.value - (state.rollCost or ROLL_COST), now
     end
     if rolling and not state.rolling then
         state.refused = state.exhausted     -- as it was when the roll began
@@ -525,7 +577,7 @@ local function step(state)
     if sprinting then
         state.value, state.spent = state.value - SPRINT_COST * passed, now
     elseif now - state.spent >= REST then
-        state.value = state.value + REFILL * passed
+        state.value = state.value + (state.refill or REFILL) * passed
     end
     state.value = math.max(0, math.min(MAX, state.value))
     if state.value <= 0 then state.exhausted = true end
