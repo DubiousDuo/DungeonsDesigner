@@ -218,6 +218,57 @@ local LINE_SPAN = 0.9       -- how far the white line travels; at 1 it ran on pa
 local GHOST = "DevKitBehind"
 local ghostSaid, heightSaid = false, false
 
+-- The grey copy draws with its own material, and what was copied into it on one map can be wrong on the next
+-- (it turned solid white). The blue icon keeps drawing properly, so its settings are copied across again as we go.
+local copied = {}           -- grey material -> when it was last brought up to date
+local describe = 0          -- how many more copies to write to the log first (set on a new map)
+
+local function settings(material)
+    local out = {}
+    local parent = material.Parent
+    out[1] = valid(parent) and parent:GetFName():ToString() or "no parent"
+    pcall(function()
+        material.ScalarParameterValues:ForEach(function(_, element)
+            local one = element:get()
+            out[#out + 1] = string.format("%s=%.2f", one.ParameterInfo.Name:ToString(), one.ParameterValue)
+        end)
+    end)
+    pcall(function()
+        material.TextureParameterValues:ForEach(function(_, element)
+            local one = element:get()
+            local texture = one.ParameterValue
+            out[#out + 1] = one.ParameterInfo.Name:ToString() .. "="
+                .. (valid(texture) and texture:GetFName():ToString() or "none")
+        end)
+    end)
+    return table.concat(out, ", ")
+end
+
+local function mirror(image, source, now)
+    local grey = image:GetDynamicMaterial()
+    if not (valid(grey) and valid(source) and now) then return end
+    local key = grey:GetAddress()
+    if os.clock() - (copied[key] or -1) >= 0.5 then
+        if describe > 0 then
+            describe = describe - 1
+            util.say("stamina: icon  " .. settings(source))
+            util.say("stamina: grey  " .. settings(grey))
+        end
+        if valid(source.Parent) and (not valid(grey.Parent) or grey.Parent:GetAddress() ~= source.Parent:GetAddress()) then
+            image:SetBrushFromMaterial(source.Parent)
+            grey = image:GetDynamicMaterial()
+            key = grey:GetAddress()
+        end
+        copied[key] = os.clock()
+        grey:CopyParameterOverrides(source)
+        grey:SetScalarParameterValue(FName("UseGreyIcon"), 1.0)
+        grey:SetScalarParameterValue(FName("CooldownDuration"), 100000.0)
+        grey:SetScalarParameterValue(FName("CooldownReduction"), 0.0)
+    end
+    -- every frame: a sweep that starts in the future draws solid white, and the game's clock starts again per map
+    grey:SetScalarParameterValue(FName("CooldownStart"), now)
+end
+
 local function ghost(sweep, panel, icon, now)
     for i = 0, panel:GetChildrenCount() - 1 do          -- ours may be there from before a reload
         local child = panel:GetChildAt(i)
@@ -285,10 +336,7 @@ local function cut(sweep, gone, now)
         if not box then return end
         box:SetRenderTranslation({ X = 0, Y = trim - down })       -- back where the icon is, less the trim
         box:GetChildAt(0):SetRenderTranslation({ X = 0, Y = -trim })
-        -- every frame: the game's clock starts again on a new map while the copy lives on, and a sweep that
-        -- starts in the future draws solid white
-        local grey = box:GetChildAt(0):GetDynamicMaterial()
-        if valid(grey) and now then grey:SetScalarParameterValue(FName("CooldownStart"), now) end
+        mirror(box:GetChildAt(0), sweep.IconDynamicMaterial, now)
         box:SetVisibility(gone and 3 or 2)              -- 3: shown, 2: hidden
     end)
     if not ok and not ghostSaid then
@@ -445,6 +493,7 @@ local function step(state)
     if state.pawn ~= pawn:GetFullName() then        -- a new level: start fresh
         state.pawn, state.written, state.drops, state.rolling = pawn:GetFullName(), nil, nil, false
         state.search, state.searches = nil, 0
+        copied, describe = {}, 2
         state.maxCharges = math.max(1, moving.MaxDodgeCharges)     -- never put back a nought of our own
     end
 
