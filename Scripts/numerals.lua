@@ -5,6 +5,7 @@ local util = require("util")
 local menuhooks = require("menuhooks")
 
 local NUMERAL = { [4] = "IV", [5] = "V" }
+local SIZE = 1.2            -- how much bigger than the game's own numeral space the big IV and V are drawn
 local GAMES_III = "/Game/UI/Materials/Inventory2/Enchantment/Inspector2/visual_plate_no3.visual_plate_no3"
 local SLOT = "/Game/UI/Inventory/Enchantment2/UMG_EnchantmentSelectedWidget.UMG_EnchantmentSelectedWidget_C"
 local ICON = "/Game/UI/Inventory/Inspector2/UMG_EnchantmentBigIcon.UMG_EnchantmentBigIcon_C"
@@ -72,6 +73,7 @@ local function plate(icon)
         local ours = texture(level, image)
         if ours then
             image:SetBrushFromTexture(ours, false)
+            image:SetRenderScale({ X = SIZE, Y = SIZE })
             widget.BadgeLevelSwitcher:SetActiveWidgetIndex(2)
             once("plate " .. level, "showed " .. NUMERAL[level] .. " in the side panel")
         end
@@ -79,6 +81,7 @@ local function plate(icon)
         local shown = image.Brush.ResourceObject
         if valid(shown) and shown:GetFullName():find("/Engine/Transient.Texture2D", 1, true) then    -- only ours
             image:SetBrushFromTexture(StaticFindObject(GAMES_III), false)
+            image:SetRenderScale({ X = 1.0, Y = 1.0 })
         end
     end
 end
