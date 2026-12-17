@@ -21,6 +21,7 @@ local TICK = 50             -- milliseconds
 -- What gear that changed the roll cooldown does to stamina instead
 local HEAVY_COST = 2.0                  -- "100% longer roll cooldown": rolls cost this many times as much
 local ACROBAT_COST = { 0.85, 0.70, 0.55 }  -- Acrobat I, II, III: rolls cost this share (the game shows 15, 30, 45% less)
+local ACROBAT_SPRINT = { 0.90, 0.80, 0.70 }  -- Acrobat also eases sprinting, less than it does rolls
 local MULTIROLL_REFILL = { 1.2, 1.3, 1.4 }  -- Multi-Roll I, II, III: refills 20, 30, 40% faster, as its text says
 
 -- The game puts its out-of-breath effect on after a roll, and puts it straight back if it is taken off. So it
@@ -218,15 +219,18 @@ local function components(pawn)
 end
 
 local function readGear(state, pawn)
-    local cost, jump, refill, worn = 1, 1, 1, {}
+    local cost, jump, sprint, refill, worn = 1, 1, 1, 1, {}
     for _, one in ipairs(components(pawn)) do
         local level = math.max(1, math.min(3, one.level))
         if one.name:find("DodgeCooldownIncrease", 1, true) then cost = cost * HEAVY_COST
-        elseif one.name:find("Acrobat", 1, true) then cost, jump = cost * ACROBAT_COST[level], jump * ACROBAT_COST[level]
+        elseif one.name:find("Acrobat", 1, true) then
+            cost, jump = cost * ACROBAT_COST[level], jump * ACROBAT_COST[level]
+            sprint = sprint * ACROBAT_SPRINT[level]
         elseif one.name:find("MultiDodge", 1, true) then refill = math.max(refill, MULTIROLL_REFILL[level]) end
         worn[#worn + 1] = one.name .. (one.level > 0 and " " .. one.level or "")
     end
     state.rollCost, state.refill, state.jumpShare = ROLL_COST * cost, REFILL * refill, jump
+    state.sprintCost = SPRINT_COST * sprint
     table.sort(worn)
     local said = string.format("roll costs %.0f, refill %.0f a second; wearing: %s", state.rollCost, state.refill,
         #worn > 0 and table.concat(worn, ", ") or "nothing found")
@@ -576,7 +580,7 @@ local function step(state)
     end
     if sprinting then
         if not rolling then     -- a roll has its own price: no sprint drain while it lasts
-            state.value, state.spent = state.value - SPRINT_COST * passed, now
+            state.value, state.spent = state.value - (state.sprintCost or SPRINT_COST) * passed, now
         end
     elseif now - state.spent >= REST then
         state.value = state.value + (state.refill or REFILL) * passed
