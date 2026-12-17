@@ -20,8 +20,8 @@ local SPRINT_KEYS = { "LeftShift", "Gamepad_LeftThumbstick" }      -- held down
 local TICK = 50             -- milliseconds
 -- What gear that changed the roll cooldown does to stamina instead
 local HEAVY_COST = 2.0                  -- "100% longer roll cooldown": rolls cost this many times as much
-local ACROBAT_COST = { 0.75, 0.6, 0.5 }  -- Acrobat I, II, III: rolls cost this share
-local MULTIROLL_REFILL = { 1.25, 1.5, 1.75 }  -- Multi-Roll I, II, III: stamina comes back this much faster
+local ACROBAT_COST = { 0.85, 0.70, 0.55 }  -- Acrobat I, II, III: rolls cost this share (the game shows 15, 30, 45% less)
+local MULTIROLL_REFILL = { 1.2, 1.3, 1.4 }  -- Multi-Roll I, II, III: refills 20, 30, 40% faster, as its text says
 
 -- The game puts its out-of-breath effect on after a roll, and puts it straight back if it is taken off. So it
 -- is not fought: the effect itself is given next to no length while there is stamina.
