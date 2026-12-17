@@ -333,7 +333,7 @@ local function tiredOn()
 end
 
 -- ---- 6: the roll icon's sweep --------------------------------------------------
--- Holds the icon's material at a fixed point, to see what each figure looks like. Stamina must be off.
+-- Holds the icon's material at a fixed point, to see what each figure looks like. Turn the Movement Mod off first.
 -- { how much of the cooldown is done, the grey mode }
 local STEPS = { { 0.5, 0 }, { 0.5, 1 }, { 0, 0 }, { 0, 1 }, { 1, 0 }, { 1, 1 } }
 local step = 0

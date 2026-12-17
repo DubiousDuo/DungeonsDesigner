@@ -6,11 +6,7 @@ local spawn = require("spawn")
 local weapons = require("weapons")
 local emeralds = require("emeralds")
 local tests = require("tests")
-local stamina = require("stamina")
-local controls = require("controls")
 local gild = require("gild")
-require("jump")                        -- Space jumps
-require("ultimate")                    -- enchantments that cost extra are shown as Ultimate
 require("numerals")                    -- IV and V on enchantments above the game's top level
 
 menu.setRoot({ title = "DevKit", items = {
@@ -19,9 +15,6 @@ menu.setRoot({ title = "DevKit", items = {
     { label = "Emeralds", page = emeralds.page },
     { label = "Tests", page = tests.page },
     { label = "Gilding and levels", page = gild.page },
-    { label = "Stamina: on / off", action = stamina.toggle },
-    { label = "WASD: on / off", action = controls.toggleMove },
-    { label = "Click-to-move: block / allow", action = controls.toggleStand },
 } })
 
 local function key(name, work)

@@ -1,4 +1,0 @@
-# Enchantments made Powerful (costs more to upgrade) or common. The mod manager applies this when you Launch.
-# One per line: the enchantment's number, powerful or common, and optionally +points added to each level's price.
-129 powerful +1 # Acrobat: 3, 4 and 5 points
-134 common      # Multi-Roll, shown as Quick Recovery
