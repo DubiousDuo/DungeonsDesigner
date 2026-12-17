@@ -8,7 +8,7 @@ local emeralds = require("emeralds")
 local tests = require("tests")
 local stamina = require("stamina")
 local controls = require("controls")
-require("jump")                        -- Z jumps
+require("jump")                        -- Space jumps
 
 menu.setRoot({ title = "DevKit", items = {
     { label = "Spawn", page = spawn.page },

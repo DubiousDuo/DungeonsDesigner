@@ -678,6 +678,15 @@ local function stop()
     return "stamina off"
 end
 
+-- For other moves that take stamina (jumping). False if you are too tired for it; always true with stamina off.
+function stamina.spend(cost)
+    if not run then return true end
+    if run.exhausted then return false end
+    run.value, run.spent = math.max(0, run.value - cost), os.clock()
+    if run.value <= 0 then run.exhausted = true end
+    return true
+end
+
 function stamina.toggle()
     if run then return stop() end
     return start()
