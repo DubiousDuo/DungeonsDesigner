@@ -137,53 +137,17 @@ local PAINT = {
     end,
 }
 
--- Only a real widget on screen is touched: the game also holds templates of them.
-local function live(kind, widget)
-    return widget:GetClass():GetFName():ToString() == MENUS[kind]:match("[^.]+$")
-        and widget:GetFullName():find("/Engine/Transient", 1, true) ~= nil
-        and widget:IsVisible()
-end
-
--- Repaint everything that is on screen now.
-local function pass()
-    for kind, path in pairs(MENUS) do
-        for _, widget in pairs(FindAllOf(path:match("[^.]+$")) or {}) do
-            if valid(widget) and live(kind, widget) then
-                local ok, problem = pcall(PAINT[kind], widget)
-                if not ok then once("error " .. kind, "error in the " .. kind .. " menu: " .. tostring(problem)) end
-            end
-        end
-    end
-end
-
--- A few passes shortly after the game writes to one of these menus, and none otherwise.
-local due = {}
-
-local function tick()
-    if due[1] and os.clock() >= due[1] then
-        table.remove(due, 1)
-        pass()
-    end
-end
-
 -- The game writes these words with TextBlock:SetText. Rewriting straight after means "Powerful" is never drawn,
 -- whenever in the frame the menu was rebuilt.
 local rewriting = false
 
-local WRITTEN = { EnchantmentName = true, EnchantmentRarity = true, EnchantCountLabel = true, Name = true }
-local OURS = {}
-for _, path in pairs(MENUS) do OURS[path:match("[^.]+$")] = true end
+local OURS = { UMG_EnchantmentSlot_C = "row", UMG_EnchantmentInspectorContents2_C = "panel" }
 
 local function written(context)
-    local block = context:get()
-    if not WRITTEN[block:GetFName():ToString()] then return end
-    local owner = block:GetOuter():GetOuter()           -- the text block's widget tree, then the widget
+    local owner = context:get():GetOuter():GetOuter()      -- the text block's widget tree, then the widget
     if not valid(owner) then return end
-    local class = owner:GetClass():GetFName():ToString()
-    if not OURS[class] then return end
-    if class == "UMG_EnchantmentSlot_C" then PAINT.row(owner) end      -- at once, so "Powerful" is never drawn
-    local now = os.clock()
-    due = { now + 0.05, now + 0.3, now + 1.0 }
+    local kind = OURS[owner:GetClass():GetFName():ToString()]
+    if kind then PAINT[kind](owner) end                    -- at once, so "Powerful" is never drawn
 end
 
 local function recoloured(context)
@@ -206,6 +170,38 @@ local function after(name, work)
     if not hooked then util.say("ultimate: could not hook " .. name .. ": " .. tostring(why)) end
 end
 
+-- The diamonds and the side panel are painted from their own blueprint functions, on the very widget that is
+-- running them: nothing has to be searched for, and it cannot be a widget that has been thrown away. A widget's
+-- Tick only runs while it is on screen, and catches the frame being put back by a hover or a click.
+local REDRAWS = {
+    slot = { "Tick", "UpdateGraphics" },
+    panel = { "UpdateData", "SetItemAndEnchantmentIndex" },
+}
+local hooked = {}
+
+-- True once everything is hooked. A function can only be hooked after the game has loaded its menu.
+local function hookMenus()
+    local left = 0
+    for kind, functions in pairs(REDRAWS) do
+        local loaded = valid(StaticFindObject(MENUS[kind]))
+        for _, name in ipairs(functions) do
+            local path = MENUS[kind] .. ":" .. name
+            if not hooked[path] and loaded then
+                hooked[path] = true
+                local ok, why = pcall(RegisterHook, path, function(context)
+                    local fine, trouble = pcall(PAINT[kind], context:get())
+                    if not fine then once("error " .. kind, "error in the " .. kind .. " menu: " .. tostring(trouble)) end
+                end)
+                util.say("ultimate: " .. (ok and "hooked " .. kind .. " " .. name or "could not hook " .. kind .. " "
+                    .. name .. ": " .. tostring(why)))
+            elseif not hooked[path] then
+                left = left + 1
+            end
+        end
+    end
+    return left == 0
+end
+
 local ok, problem = pcall(readList)
 if not ok then
     util.say("ultimate: could not read rarity.txt: " .. tostring(problem))
@@ -216,17 +212,11 @@ elseif next(ultimate) then
     end)
     after("SetColorAndOpacity", recoloured)
 
-    -- The later passes ride on the character's own tick, which only exists once a level has loaded.
-    local hooked = false
+    local done = false
     LoopAsync(2000, function()
-        if hooked then return true end          -- true ends the loop
+        if done then return true end            -- true ends the loop
         util.onGame(function()
-            if hooked or not util.pawn() then return end
-            hooked = pcall(RegisterHook,
-                "/Game/Actors/Characters/Player/BP_PlayerCharacter.BP_PlayerCharacter_C:ReceiveTick", function()
-                    local fine, trouble = pcall(tick)
-                    if not fine then once("tick", "error while painting: " .. tostring(trouble)) end
-                end)
+            if not done and util.pawn() then done = hookMenus() end
         end)
         return false
     end)

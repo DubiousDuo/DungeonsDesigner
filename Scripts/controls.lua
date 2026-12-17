@@ -11,7 +11,7 @@ local FORWARD, BACK, LEFT, RIGHT = "W", "S", "A", "D"
 local CLICK = "LeftMouseButton"
 local AIM_BUTTONS = { "LeftMouseButton", "RightMouseButton" }   -- melee, ranged: face the mouse while walking
 local AIM_HOLD = 0.4        -- seconds it keeps facing there after the button is let go
-local LOG_KEYS = true       -- for now: note every change in what the game says is held, to find stuck keys
+local LOG_KEYS = false      -- true notes every change in what the game says is held, to find stuck keys
 local CHARACTER_TICK = "/Game/Actors/Characters/Player/BP_PlayerCharacter.BP_PlayerCharacter_C:ReceiveTick"
 
 local clicking = false      -- we have told the game to stand still
