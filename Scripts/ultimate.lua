@@ -76,21 +76,41 @@ local function picture(image, want, which)
     end
 end
 
--- The slot diamond's frame is the background picture of the button inside it.
-local function frame(button, want)
-    if not valid(button) then return end
-    local shown = button.BgTexture
-    if not valid(shown) then return end
+local function nameOf(object)
+    return valid(object) and object:GetFName():ToString() or "nothing"
+end
+
+-- The pictures a material has been handed, as { slot name = picture }.
+local function handed(material)
+    local out = {}
+    pcall(function()
+        material.TextureParameterValues:ForEach(function(_, item)
+            local value = item:get()
+            out[value.ParameterInfo.Name:ToString()] = value.ParameterValue
+        end)
+    end)
+    return out
+end
+
+-- The slot diamond's frame is behind the icon, on one of the button's own images: either as that image's picture,
+-- or handed to the material the image is drawn with.
+local function frame(image, want)
+    if not valid(image) then return end
     local which = "BaseSlot_powerful"
-    if want then
-        if shown:GetFName():ToString() ~= which then return end
-        local ours = texture(which)
-        if ours then
-            button:SetBgTexture(ours)
-            once("painted " .. which, "painted " .. which .. " blue")
+    picture(image, want, which)
+    local material = image.Brush.ResourceObject
+    if not valid(material) or not material:GetClass():GetFName():ToString():find("MaterialInstanceDynamic") then return end
+    for slot, shown in pairs(handed(material)) do
+        local ours = textures[which]
+        if want and nameOf(shown) == which then
+            ours = texture(which)
+            if ours then
+                material:SetTextureParameterValue(FName(slot), ours)
+                once("handed " .. which, "painted the diamond blue (material slot " .. slot .. ")")
+            end
+        elseif not want and valid(ours) and valid(shown) and shown:GetAddress() == ours:GetAddress() then
+            material:SetTextureParameterValue(FName(slot), StaticFindObject(ART[which].game))
         end
-    elseif valid(textures[which]) and shown:GetAddress() == textures[which]:GetAddress() then
-        button:SetBgTexture(StaticFindObject(ART[which].game))
     end
 end
 
@@ -123,23 +143,24 @@ local function texts(widget, work, depth)
     for i = 0, count - 1 do texts(widget:GetChildAt(i), work, depth + 1) end
 end
 
--- Written to the log once for an Ultimate slot diamond: what its button is really showing behind the icon.
+local PARTS = { "Bg", "Highlight", "Press", "shadow" }
+
+-- Written to the log once for an Ultimate slot diamond: every picture it is made of.
 local function describe(widget)
     if told.diamond then return end
-    local function name(object) return valid(object) and object:GetFName():ToString() or "nothing" end
-    local button = widget.UMG_IconButton
-    local said = { "button " .. name(button) }
-    if valid(button) then
-        said[#said + 1] = "BgTexture " .. name(button.BgTexture)
-        local material = button.ButtonMaterial
-        said[#said + 1] = "ButtonMaterial " .. name(material)
-        pcall(function()
-            material.TextureParameterValues:ForEach(function(_, item)
-                local value = item:get()
-                said[#said + 1] = value.ParameterInfo.Name:ToString() .. "=" .. name(value.ParameterValue)
-            end)
-        end)
+    local button, said = widget.UMG_IconButton, {}
+    local function add(label, image)
+        if not valid(image) then return end
+        local shown = image.Brush.ResourceObject
+        local text = label .. " " .. nameOf(shown)
+        if valid(shown) then
+            for slot, picture in pairs(handed(shown)) do text = text .. " [" .. slot .. "=" .. nameOf(picture) .. "]" end
+        end
+        said[#said + 1] = text
     end
+    for _, part in ipairs(PARTS) do add(part, valid(button) and button[part]) end
+    add("ButtonImage", widget.ButtonImage)
+    add("EnchantmentBg", widget.EnchantmentBg)
     once("diamond", "diamond: " .. table.concat(said, ", "))
 end
 
@@ -148,9 +169,10 @@ local PAINT = {
         local out = {}
         widget:GetEnchantmentType(out)
         local want = ultimate[out.EnchantmentType] == true
-        once("type " .. tostring(out.EnchantmentType), "a diamond shows enchantment " .. tostring(out.EnchantmentType))
         if want then describe(widget) end
-        frame(widget.UMG_IconButton, want)
+        local button = widget.UMG_IconButton
+        if not valid(button) then return end
+        for _, part in ipairs(PARTS) do frame(button[part], want) end
     end,
     row = function(widget)
         if not valid(widget.EnchantmentName) then return end
@@ -204,6 +226,19 @@ local function watch()
     end
 end
 
+-- The game writes these words with TextBlock:SetText. Rewriting straight after means "Powerful" is never drawn,
+-- whenever in the frame the menu was rebuilt.
+local rewriting = false
+
+local function written(context)
+    local block = context:get()
+    local name = block:GetFName():ToString()
+    if name ~= "EnchantmentRarity" and name ~= "EnchantmentName" then return end
+    local owner = block:GetOuter():GetOuter()           -- the text block's widget tree, then the widget
+    if not valid(owner) or owner:GetClass():GetFName():ToString() ~= "UMG_EnchantmentSlot_C" then return end
+    PAINT.row(owner)
+end
+
 local looks = 0
 
 local function step()
@@ -232,6 +267,15 @@ local ok, problem = pcall(readList)
 if not ok then
     util.say("ultimate: could not read rarity.txt: " .. tostring(problem))
 elseif next(ultimate) then
+    local hooked, why = pcall(RegisterHook, "/Script/UMG.TextBlock:SetText", function() end, function(context)
+        if rewriting or not next(names) then return end
+        rewriting = true                                -- our own SetText must not call this again
+        local ok, problem = pcall(written, context)
+        rewriting = false
+        if not ok then once("written", "error rewriting a label: " .. tostring(problem)) end
+    end)
+    if not hooked then util.say("ultimate: could not hook SetText: " .. tostring(why)) end
+
     local waiting = false
     LoopAsync(200, function()
         if not waiting then             -- never more than one look queued for the game
