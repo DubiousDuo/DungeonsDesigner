@@ -868,6 +868,9 @@ class Game:
         if own in self.mine and not myregions.has_start(self.maps_dir / own):
             return {"problem": "this map has no Player start region, so players would have nowhere to appear. "
                                "Make Region, choose Player start, and put it where they should begin"}
+        if own in self.mine and not myregions.has_door(self.maps_dir / own):
+            return {"problem": "this map has no Exit door region, and the game sends players back to camp from a map "
+                               "without a door. Make Region, choose Exit door, and put it in the opening of the wall"}
         with self.edit_lock:
             files, count = {}, 0
             source, uses, changed = None, None, {}      # for a map of its own

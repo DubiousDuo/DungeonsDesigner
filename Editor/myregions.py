@@ -8,7 +8,7 @@ from collections import Counter
 
 import edits
 
-KINDS = ("", "mobs", "fight", "finish", "start", "checkpoint", "death")     # "": not chosen yet
+KINDS = ("", "mobs", "fight", "finish", "start", "door", "checkpoint", "death")     # "": not chosen yet
 WITH_MOBS = ("mobs", "fight")
 # the game's own words for an objective; new ones would need its text files changed
 TITLE, FIGHT_TEXT, FINISH_TEXT = "name_the_escape", "description_survice", "description_find_the_exit"
@@ -27,19 +27,24 @@ def save(home, regions):
 
 
 def adopt(home):
-    """Maps made before the player start was a region of its own had one in the tile file, which could only be moved.
-    Turn it into a made Player start region (unless the map has one already) and take it out of the tile file."""
+    """Maps made before the player start and the door were regions of their own had them in the tile file, where they
+    could only be moved. Turn them into made Player start and Exit door regions (unless the map has one already) and
+    take them out of the tile file."""
     path = home / "objectgroup.json"
     document = json.loads(path.read_text(encoding="utf-8"))
     tile = document["objects"][0]
-    areas = tile.get("regions", [])
+    areas, doors = tile.get("regions", []), tile.get("doors", [])
     old = [area for area in areas if area.get("name") == "playerstart"]
-    if not old:
+    if not old and not doors:
         return
     made = load(home)
-    if not any(region["kind"] == "start" for region in made):
-        save(home, [{"kind": "start", "pos": list(old[0]["pos"]), "size": list(old[0]["size"]), "mobs": []}] + made)
+    if old and not has_start(home):
+        made.insert(0, {"kind": "start", "pos": list(old[0]["pos"]), "size": list(old[0]["size"]), "mobs": []})
+    if doors and not has_door(home):
+        made.extend({"kind": "door", "pos": list(door["pos"]), "size": list(door["size"]), "mobs": []} for door in doors)
+    save(home, made)
     tile["regions"] = [area for area in areas if area.get("name") != "playerstart"]
+    tile["doors"] = []
     backup = home / "objectgroup.before-player-start.json"            # kept, in case the old file is wanted
     if not backup.exists():
         backup.write_bytes(path.read_bytes())
@@ -50,6 +55,10 @@ def adopt(home):
 
 def has_start(home):
     return any(region["kind"] == "start" for region in load(home))
+
+
+def has_door(home):
+    return any(region["kind"] == "door" for region in load(home))
 
 
 def clean(regions, size, types):
@@ -86,6 +95,7 @@ def _area(kind, name, tags, region):
 def place(tile, regions):
     """The tile with the made regions in it."""
     areas = [dict(area) for area in tile.get("regions", [])]
+    doors = [dict(door) for door in tile.get("doors", [])]
     if any(region["kind"] == "start" for region in regions):
         areas = [area for area in areas if area.get("name") != "playerstart"]       # the new one replaces it
     for region, name in _named(regions):
@@ -102,9 +112,11 @@ def place(tile, regions):
             areas.append(_area("trigger", name, "", region))
         elif kind == "start":
             areas.append(_area("trigger", "playerstart", "playerstart", region))
+        elif kind == "door":
+            doors.append({"name": f"exit{len(doors)}", "pos": list(region["pos"]), "size": list(region["size"]), "tags": ""})
         elif kind in ("checkpoint", "death"):
             areas.append(_area("trigger", kind, kind, region))
-    return {**tile, "regions": areas}
+    return {**tile, "regions": areas, "doors": doors}
 
 
 def level(document, regions):

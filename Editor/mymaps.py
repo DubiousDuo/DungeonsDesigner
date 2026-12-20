@@ -73,7 +73,6 @@ def with_door(tile):
     out = {key: value for key, value in tile.items() if key != "y"}
     out.update({key: _packed(value) for key, value in planes.items()})
     out["blocks"] = _packed(raw)
-    out["doors"] = [{"name": "exit0", "pos": [sx - 1, GROUND + 1, DOOR_Z], "size": [1, 1, DOOR_WIDE], "tags": ""}]
     return out
 
 
@@ -97,8 +96,9 @@ def create(folder, name):
     (home / "objectgroup.json").write_text(json.dumps({"objects": [tile(made)]}), encoding="utf-8")
     (home / "level.json").write_text(json.dumps(level(made), indent=2), encoding="utf-8")
     (home / "map.json").write_text(json.dumps({"name": name}), encoding="utf-8")
-    # the player start is a region like any other: it can be moved, copied, resized and deleted
-    (home / "regions.json").write_text(json.dumps([{
-        "kind": "start", "pos": [SIZE[0] // 2 - 2, GROUND + 1, SIZE[2] // 2 - 2], "size": [5, 1, 5], "mobs": []}],
+    # the player start and the door are regions like any other: they can be moved, copied, resized and deleted
+    (home / "regions.json").write_text(json.dumps([
+        {"kind": "start", "pos": [SIZE[0] // 2 - 2, GROUND + 1, SIZE[2] // 2 - 2], "size": [5, 1, 5], "mobs": []},
+        {"kind": "door", "pos": [SIZE[0] - 1, GROUND + 1, DOOR_Z], "size": [1, 1, DOOR_WIDE], "mobs": []}],
         indent=2), encoding="utf-8")
     return home

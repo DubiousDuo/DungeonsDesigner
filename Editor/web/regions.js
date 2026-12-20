@@ -6,6 +6,7 @@ const REGION_KINDS = [
   ['fight', 'Fight (objective)', 'An objective: beat these mobs. Fights come in the order you made them.', [1, 0.5, 0.1]],
   ['finish', 'End point', 'Reach it to complete the objective. Comes after any fights.', [0.3, 1, 0.4]],
   ['start', 'Player start', 'Where you appear. A map needs one to be built.', [0.35, 0.7, 1]],
+  ['door', 'Exit door', 'The way out of the map, in the opening of its wall. A map needs one to be built: the game sends players back to camp from a map with no door.', [0, 0.9, 1]],
   ['checkpoint', 'Checkpoint', 'Where you come back after falling or dying.', [0.7, 0.5, 1]],
   ['death', 'Death zone', 'Walking in here counts as falling out of the map.', [0.8, 0.1, 0.1]],
 ];
@@ -30,7 +31,7 @@ function madeOutlines() {
   const made = myRegions.map((region, i) => {
     const box = outline(region.pos, region.size, i === chosenRegion ? [1, 1, 1] : regionKind(region.kind)[3],
                         'region', regionLabel(region, i));
-    box.open = () => chooseRegion(i);
+    if (i !== chosenRegion) box.open = () => chooseRegion(i);     // the chosen one's name can't be clicked by mistake
     return box;
   });
   if (myRegions[chosenRegion] && !building) {                  // little boxes to drag the chosen one bigger or smaller
