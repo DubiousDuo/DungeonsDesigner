@@ -2670,14 +2670,19 @@ $('build').onclick = async () => {
 $('newMap').onclick = () => {
   held.clear();
   $('newMapName').value = $('newMapNote').textContent = '';
+  $('newMapSize').value = '48,32,48';
+  $('newMapCustom').hidden = true;
   $('newMapBox').showModal();
   $('newMapName').focus();
 };
 $('newMapCancel').onclick = () => $('newMapBox').close();
+$('newMapSize').onchange = () => { $('newMapCustom').hidden = $('newMapSize').value !== 'custom'; };
 $('newMapMake').onclick = async event => {
   event.preventDefault();                       // stays open until the map is made
   try {
-    const reply = await request('/api/newmap', { name: $('newMapName').value });
+    const size = $('newMapSize').value === 'custom' ? [$('newMapX').value, $('newMapY').value, $('newMapZ').value].map(Number)
+      : $('newMapSize').value.split(',').map(Number);
+    const reply = await request('/api/newmap', { name: $('newMapName').value, size });
     if (reply.problem) return $('newMapNote').textContent = `Not made: ${reply.problem}.`;
     all = (await getJson('/api/tiles')).tiles;
     $('newMapBox').close();

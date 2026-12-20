@@ -7,10 +7,11 @@ import re
 import zlib
 
 AIR, STONE, GRASS, DIRT, COBBLE = 0, 1, 2, 3, 4
-SIZE = (48, 32, 48)
+SIZE = (48, 32, 48)                     # the default: width (x), height, depth (z)
+MIN_SIDE, MAX_SIDE, MAX_HEIGHT, MAX_BLOCKS = 16, 400, 96, 5_000_000      # what a new map may be (a game map is 374 wide)
 GROUND = 10                             # the height of the floor's top block
 WALL, WALL_HEIGHT = 2, 3                # how thick and high the wall round the edge is
-DOOR_Z, DOOR_WIDE = 18, 12              # where the way through the wall is
+DOOR_WIDE = 12                          # how wide the way through the wall is (it is in the middle of the east wall)
 PACK = "SquidCoast"
 LOOKS_LIKE = "creeperwoods"             # the mission it is to the game: names, sounds and the like
 DEFAULT_SKY = "creeperwoods"            # the real level whose sky and light a new map borrows (its own id is left out)
@@ -31,9 +32,24 @@ def _packed(raw):
     return base64.b64encode(zlib.compress(bytes(raw), 9)).decode()
 
 
-def tile(tile_id):
+def check_size(size):
+    """The size as three whole numbers, or ValueError saying what is wrong with it."""
+    try:
+        sx, sy, sz = (int(v) for v in size)
+    except (TypeError, ValueError):
+        raise ValueError("the size needs three whole numbers")
+    if not (MIN_SIDE <= sx <= MAX_SIDE and MIN_SIDE <= sz <= MAX_SIDE):
+        raise ValueError(f"width and depth go from {MIN_SIDE} to {MAX_SIDE}")
+    if not (MIN_SIDE <= sy <= MAX_HEIGHT):
+        raise ValueError(f"height goes from {MIN_SIDE} to {MAX_HEIGHT}")
+    if sx * sy * sz > MAX_BLOCKS:
+        raise ValueError(f"that is {sx * sy * sz:,} blocks; the most is {MAX_BLOCKS:,}")
+    return (sx, sy, sz)
+
+
+def tile(tile_id, size=SIZE):
     """A flat grass floor with a low wall round it and a door in one side."""
-    sx, sy, sz = SIZE
+    sx, sy, sz = size
     count = sx * sy * sz
     ids, height, walk, region = bytearray(count), bytearray(sx * sz), bytearray(sx * sz), bytearray(sx * sz)
     for z in range(sz):
@@ -48,7 +64,7 @@ def tile(tile_id):
             walk[z * sx + x] = 0 if edge else GROUND + 1
             region[z * sx + x] = 1 if edge else 0           # 1: outside where one can be
     return with_door({
-        "id": tile_id, "size": list(SIZE), "pos": [0, 0, 0], "tags": "", "is-leaky": False, "locked": False,
+        "id": tile_id, "size": [sx, sy, sz], "pos": [0, 0, 0], "tags": "", "is-leaky": False, "locked": False,
         "blocks": _packed(ids + bytes((count + 1) // 2)),   # the numbers, then half a byte of data each
         "height-plane": _packed(height), "walkable-plane": _packed(walk),
         "region-plane": _packed(region), "region-y-plane": _packed(height),
@@ -57,13 +73,19 @@ def tile(tile_id):
     })
 
 
+def door_at(depth):
+    """Where along the east wall the way through starts: in the middle."""
+    return depth // 2 - DOOR_WIDE // 2
+
+
 def with_door(tile):
     """The tile with a way through its wall. The game sends players back to camp from a map with no door."""
     sx, _, sz = tile["size"]
     raw = bytearray(zlib.decompress(base64.b64decode(tile["blocks"])))
     planes = {key: bytearray(zlib.decompress(base64.b64decode(tile[key])))
               for key in ("height-plane", "walkable-plane", "region-plane", "region-y-plane")}
-    for z in range(DOOR_Z, DOOR_Z + DOOR_WIDE):
+    door_z = door_at(sz)
+    for z in range(door_z, door_z + DOOR_WIDE):
         for x in range(sx - WALL, sx):
             for up in range(1, WALL_HEIGHT + 1):
                 raw[((GROUND + up) * sz + z) * sx + x] = AIR
@@ -85,20 +107,21 @@ def level(tile_id):
     }
 
 
-def create(folder, name):
+def create(folder, name, size=SIZE):
     """Write a new empty map under `folder` (Projects/Maps) and give its own folder."""
+    size = check_size(size)
     name = " ".join(str(name).split())[:40]
     made = slug(name, {p.name for p in folder.iterdir()} if folder.is_dir() else set())
     if not made:
         raise ValueError("a map's name needs letters or numbers")
     home = folder / made
     home.mkdir(parents=True)
-    (home / "objectgroup.json").write_text(json.dumps({"objects": [tile(made)]}), encoding="utf-8")
+    (home / "objectgroup.json").write_text(json.dumps({"objects": [tile(made, size)]}), encoding="utf-8")
     (home / "level.json").write_text(json.dumps(level(made), indent=2), encoding="utf-8")
     (home / "map.json").write_text(json.dumps({"name": name}), encoding="utf-8")
     # the player start and the door are regions like any other: they can be moved, copied, resized and deleted
     (home / "regions.json").write_text(json.dumps([
-        {"kind": "start", "pos": [SIZE[0] // 2 - 2, GROUND + 1, SIZE[2] // 2 - 2], "size": [5, 1, 5], "mobs": []},
-        {"kind": "door", "pos": [SIZE[0] - 1, GROUND + 1, DOOR_Z], "size": [1, 1, DOOR_WIDE], "mobs": []}],
+        {"kind": "start", "pos": [size[0] // 2 - 2, GROUND + 1, size[2] // 2 - 2], "size": [5, 1, 5], "mobs": []},
+        {"kind": "door", "pos": [size[0] - 1, GROUND + 1, door_at(size[2])], "size": [1, 1, DOOR_WIDE], "mobs": []}],
         indent=2), encoding="utf-8")
     return home

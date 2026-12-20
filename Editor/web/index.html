@@ -157,6 +157,17 @@
   <form method="dialog">
     <h3 style="margin:0 0 8px;font-size:15px">New empty map</h3>
     <input id="newMapName" maxlength="40" placeholder="Name it, e.g. Arena" autocomplete="off" style="width:100%;box-sizing:border-box">
+    <label style="display:block;margin-top:8px">Size
+      <select id="newMapSize" style="width:100%;box-sizing:border-box;background:#262935;color:inherit;border:1px solid #383b49;border-radius:4px;padding:3px">
+        <option value="48,32,48">Small: 48 × 32 × 48</option>
+        <option value="96,40,96">Medium: 96 × 40 × 96</option>
+        <option value="192,48,192">Large: 192 × 48 × 192</option>
+        <option value="167,45,214">About the size of Fiery Forge: 167 × 45 × 214</option>
+        <option value="374,49,214">About the size of Arch Haven: 374 × 49 × 214</option>
+        <option value="custom">Your own numbers…</option>
+      </select></label>
+    <p id="newMapCustom" hidden style="margin:6px 0 0">Width <input id="newMapX" type="number" min="16" max="400" value="48" style="width:58px"> height <input id="newMapY" type="number" min="16" max="96" value="32" style="width:50px"> depth <input id="newMapZ" type="number" min="16" max="400" value="48" style="width:58px"></p>
+    <p style="margin:6px 0 0;color:#9a9eac">Bigger maps take longer to open and build. Widths and depths go from 16 to 400, height from 16 to 96.</p>
     <p id="newMapNote" style="color:#ff8f8f;margin:6px 0 0"></p>
     <p style="margin:10px 0 0;text-align:right"><button id="newMapMake">Create</button> <button type="button" id="newMapCancel">Cancel</button></p>
   </form>

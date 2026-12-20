@@ -34,8 +34,10 @@ yourself, run `build.bat` once (it needs Python and `python -m pip install pyins
 don't carry over to the window.
 
 ## A new map from nothing
-Press **+ Create empty map…** above the list and name it. You get a flat floor with a wall round it, one door in the
-wall and the player's start in the middle. Build on it, then press **Build mod** in Prefab mode. Your map takes Creeper
+Press **+ Create empty map…** above the list, name it and choose a size (small, medium, large, about the size of Fiery
+Forge or Arch Haven, or your own numbers: 16 to 400 wide and deep, 16 to 96 high). The size is chosen once, when the map is
+made. You get a flat floor with a wall round it, one door in the wall and the player's start in the middle. Build on it,
+then press **Build mod**. Your map takes Creeper
 Woods' place: pick that on the mission map to play it, and press **Uninstall mod** to get the real one back.
 Your maps are kept in `Projects\Maps`.
 

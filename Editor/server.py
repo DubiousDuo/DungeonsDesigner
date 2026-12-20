@@ -123,10 +123,10 @@ class Game:
         self.groups[home.name] = home / "objectgroup.json"
         self.mine[home.name] = name
 
-    def new_map(self, name):
+    def new_map(self, name, size=mymaps.SIZE):
         with self.edit_lock:
             try:
-                home = mymaps.create(self.maps_dir, name)
+                home = mymaps.create(self.maps_dir, name, size)
             except ValueError as error:
                 return {"problem": str(error)}
             self.add_map(home)
@@ -1309,7 +1309,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/look":             # a map of the user's own: its words and loading picture
                 return self.send(self.game.look(body["group"], body.get("look"), body.get("picture"), body.get("trial")))
             if self.path == "/api/newmap":
-                return self.send(self.game.new_map(body.get("name", "")))
+                return self.send(self.game.new_map(body.get("name", ""), body.get("size") or mymaps.SIZE))
             if self.path == "/api/buildown":
                 return self.send(self.game.build_own(body["group"], body["id"], body.get("mission")))
             if self.path == "/api/unbuild":
