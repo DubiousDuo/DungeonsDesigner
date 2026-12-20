@@ -1803,6 +1803,7 @@ function buildOutlines() {
     ...tile.regions.map(r => outline(r.pos, r.size, colour(r), 'region', r.name || r.tags || (r.type === 'loot' ? 'chest spot (chance)' : r.type === 'spawn' ? 'mob spawn' : ''))),
     ...tile.doors.map(d => outline(d.pos, d.size, [0, 0.9, 1], 'door', d.name)),
     ...(around?.outlines() || []),                              // the rest of the mission, round this tile
+    ...(typeof madeOutlines === 'function' ? madeOutlines() : []),       // regions.js, loaded after this
     ...(tile.chests || []).flatMap(c => {                        // a chest of the map's own moves with its label
       const key = `object:${c.actor}`, now = c.actor !== 'placed' && tile.moved[key];
       if (now && !now.length) return [];
@@ -2651,12 +2652,14 @@ function note(text, bad) {
   $('buildNote').className = bad ? 'bad' : '';
 }
 $('build').onclick = async () => {
-  if (tile?.group.startsWith('my_')) return $('buildOwn').onclick();    // a new map has no real one to replace
+  const own = tile?.group.startsWith('my_') ? tile.group : undefined;   // a new map goes where Creeper Woods is
   note('Building…');
   try {
     await saving;
-    const reply = await request('/api/build');
+    const reply = await request('/api/build', { own });
     if (reply.problem) note(`Not built: ${reply.problem}.`, true);
+    else if (reply.installed && own) note('Your map is in the game. Restart the game, then pick Creeper Woods on the '
+      + 'mission map to play it. "Take mod out of game" gives the real one back.');
     else if (reply.installed) note(`In the game folder: ${reply.installed}. Start the game (restart it if it was open).`);
     else note(`Built: ${reply.built}. The game folder wasn't found, so copy it into Paks\\~mods yourself.`);
   } catch (error) { note(error.message, true); }
@@ -2690,7 +2693,7 @@ $('buildOwn').onclick = async () => {
     await saving;
     const reply = await request('/api/buildown', { group: tile.group, id: tile.id, mission: around?.mission });
     if (reply.problem) return note(`Not built: ${reply.problem}.`, true);
-    const shared = reply.shared ? ' Moved props and objects live in files the real map shares, so they show there too.' : '';
+    const shared = (reply.shared ? ' Moved props and objects live in files the real map shares, so they show there too.' : '');
     note(`Your map is in the game. Restart the game, then pick ${reply.mission} on the mission map to play it. `
       + `"Take mod out of game" gives the real one back.${shared}`);
   } catch (error) { note(error.message, true); }
@@ -2794,7 +2797,8 @@ function describe(hit) {
 const ACTIONS = {
   Everywhere: [['build', 'Build mode on / off', 'KeyB'], ['undo', 'Undo', 'Ctrl+KeyZ'], ['redo', 'Redo', 'Ctrl+KeyY'],
            ['forward', 'Forward', 'KeyW', true], ['back', 'Back', 'KeyS', true], ['left', 'Left', 'KeyA', true],
-           ['right', 'Right', 'KeyD', true]],
+           ['right', 'Right', 'KeyD', true],
+           ['region', 'Make a region where you look (your own maps)', 'KeyV']],
   Camera: [['down', 'Down', 'KeyQ', true], ['up', 'Up', 'KeyE', true],
            ['fast', 'Faster', 'ShiftLeft', true], ['fly', 'Fly mode (Blender-like)', 'Shift+Backquote']],
   'Build mode': [['jump', 'Jump, fly up (twice: fly)', 'Space', true], ['sneak', 'Sneak, fly down', 'ShiftLeft', true],

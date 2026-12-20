@@ -41,7 +41,9 @@ import layout  # noqa: E402
 import fixes  # noqa: E402
 import objects
 import ownmap
+import maplook
 import mymaps
+import myregions
 import missions  # noqa: E402
 import mobmodels  # noqa: E402
 import myprefabs
@@ -128,6 +130,99 @@ class Game:
                 return {"problem": str(error)}
             self.add_map(home)
         return {"group": home.name, "id": home.name}
+
+    def number_of(self, group):
+        """The mission number of a map of the user's own: the one it was given before, else the lowest of ours that no
+        other map has. It is kept in the map's map.json so it never changes."""
+        home = self.maps_dir / group
+        info = load_json(home / "map.json")
+        have = info.get("number")
+        if isinstance(have, int) and ownmap.NEW_FIRST <= have <= ownmap.NEW_LAST:
+            return have
+        taken = {load_json(self.maps_dir / other / "map.json").get("number") for other in self.mine if other != group}
+        number = next((n for n in range(ownmap.NEW_FIRST, ownmap.NEW_LAST + 1) if n not in taken), None)
+        if number is None:
+            raise ValueError(f"no mission numbers left: the game has room for {ownmap.NEW_LAST - ownmap.NEW_FIRST + 1} maps of your own")
+        info["number"] = number
+        fresh = home / "map.tmp"
+        fresh.write_text(json.dumps(info, indent=2), encoding="utf-8")
+        fresh.replace(home / "map.json")
+        return number
+
+    def sky_of(self, group):
+        """The real level whose sky and light a map of the user's own borrows: its choice, else what its level file
+        already names, else the default. Always one of the game's levels."""
+        home = self.maps_dir / group
+        for found in (load_json(home / "map.json").get("sky"),
+                      str(load_json(home / "level.json").get("ambience-level-id") or "")):
+            if str(found or "").lower() in ownmap.MISSIONS:
+                return str(found).lower()
+        return mymaps.DEFAULT_SKY
+
+    def look(self, group, words=None, picture=None, trial=None):
+        """How a map of the user's own looks in the game: its words and loading picture. Given `words`, keep them;
+        given `picture` ({"dxt": the picture's blocks in base64, "preview": a small jpeg as a data address}, or
+        {"clear": true}), keep that."""
+        if group not in self.mine:
+            return {"problem": "only a map of your own has a look of its own"}
+        home = self.maps_dir / group
+        with self.edit_lock:
+            info = load_json(home / "map.json")
+            if words is not None:
+                for field, (_, longest) in maplook.FIELDS.items():
+                    info[field] = maplook.clean(words.get(field), longest)
+                info["name"] = info["name"] or self.mine[group]     # a map always has a name
+                if str(words.get("sky", "")).lower() in ownmap.MISSIONS:
+                    info["sky"] = str(words["sky"]).lower()
+                fresh = home / "map.tmp"
+                fresh.write_text(json.dumps(info, indent=2), encoding="utf-8")
+                fresh.replace(home / "map.json")
+                self.mine[group] = info["name"]
+            if trial is not None:
+                try:
+                    info["trial"] = maplook.clean_trial(trial)
+                except (ValueError, TypeError) as error:
+                    return {"problem": f"reward and modifiers: {error}"}
+                fresh = home / "map.tmp"
+                fresh.write_text(json.dumps(info, indent=2), encoding="utf-8")
+                fresh.replace(home / "map.json")
+            if picture is not None:
+                for extra in ("picture.dxt1", "picture.jpg"):
+                    (home / extra).unlink(missing_ok=True)
+                if not picture.get("clear"):
+                    try:
+                        pixels = maplook.from_base64(picture.get("dxt", ""))
+                        head, _, shown = str(picture.get("preview", "")).partition(",")
+                        preview = base64.b64decode(shown, validate=True)
+                    except ValueError as error:
+                        return {"problem": f"that picture can't be used: {error}"}
+                    if head != "data:image/jpeg;base64" or not 0 < len(preview) < 1 << 20:
+                        return {"problem": "that picture's preview can't be used"}
+                    (home / "picture.dxt1").write_bytes(pixels)
+                    (home / "picture.jpg").write_bytes(preview)
+            shown = home / "picture.jpg"
+            out = {field: info.get(field, "") for field in maplook.FIELDS}
+            out["name"] = info["name"]
+            out["sky"] = self.sky_of(group)
+            out["skies"] = sorted(ownmap.MISSIONS)
+            out["trial"] = info.get("trial", {})
+            out["picture"] = ("data:image/jpeg;base64," + base64.b64encode(shown.read_bytes()).decode()
+                              if shown.is_file() else None)
+        return {"look": out}
+
+    def regions(self, group, made=None):
+        """The regions made for a map of the user's own; given a list, keep that first."""
+        if group not in self.mine:
+            return {"problem": "regions can be made on maps of your own"}
+        home, types = self.maps_dir / group, missions.mob_types(self)
+        if made is not None:
+            size = self.read(self.groups[group])["objects"][0]["size"]
+            try:
+                with self.edit_lock:
+                    myregions.save(home, myregions.clean(made, size, types))
+            except (ValueError, KeyError, TypeError, AttributeError) as error:
+                return {"problem": str(error)}
+        return {"regions": myregions.load(home), "types": types}
 
     def level_path(self, name):
         """A level's file: the game's, or that of a map of the user's own."""
@@ -763,10 +858,11 @@ class Game:
         level = level if level is not None else sy // 2
         return [x, min(sy - py + lift, max(lift, level)), z]
 
-    def build(self, own=None, door=None):
+    def build(self, own=None, door=None, replace=False):
         """Pack every edited level file into one mod, and put a copy in the game's ~mods folder.
 
-        Given a level's name as `own`, pack only that level, as a map of its own beside the real one.
+        Given a level's name as `own`, pack only that level, as a map of its own beside the real one, or with
+        `replace` in the place of the mission named by `door`.
         """
         with self.edit_lock:
             files, count = {}, 0
@@ -818,6 +914,9 @@ class Game:
                         document["objects"][number] = edits.spotted(edits.set_blocks(
                             edits.apply(original, things, moves, copies), edited, self.names.get), spots)
                         count += len(moves) + len(copies) + len(edited) + len(spots)
+                    if name == own and name in self.mine:
+                        document["objects"][number] = myregions.place(document["objects"][number],
+                                                                      myregions.load(self.maps_dir / name))
                     if copies:
                         found = (own, self.read(source)) if own else self.level_for(name, tile["id"])
                         if not found:
@@ -833,14 +932,31 @@ class Game:
                     continue
                 levels[file] = missions.apply(levels.get(file) or self.read(file), saved)
                 count += 1
+            if own in self.mine and (made := myregions.load(self.maps_dir / own)):
+                levels[source] = myregions.level(levels.get(source) or self.read(source), made)
+                count += len(made)
             for file, document in levels.items():
                 packed(file, document)
             if not count and own not in self.mine:
                 return {"problem": "nothing has been changed yet" if not own else
                         f"nothing has been changed in {source.stem}'s map yet"}
+            beside = bool(own) and not replace          # packed under a name of its own, beside the real level
             if own:
-                files = ownmap.repack(files, self.inside_pak(source), levels.get(source) or self.read(source), changed)
-            name, other = (ownmap.PAK_NAME, edits.PAK_NAME) if own else (edits.PAK_NAME, ownmap.PAK_NAME)
+                files = ownmap.repack(files, self.inside_pak(source), levels.get(source) or self.read(source), changed,
+                                      self.inside_pak(self.level_path(door)) if replace else ownmap.level_path(own),
+                                      sky=self.sky_of(own) if own in self.mine else None)
+            looks, text_from = {}, None
+            if own in self.mine:                        # its name, story and loading picture
+                home = self.maps_dir / own
+                try:
+                    pictured = (home / "picture.dxt1").read_bytes() if (home / "picture.dxt1").is_file() else None
+                    looks, text_from = maplook.files(self.content, self.mods, load_json(home / "map.json"), pictured,
+                                                     skip=(ownmap.PAK_NAME, edits.PAK_NAME),
+                                                     level=ownmap.level_name(own), number=self.number_of(own))
+                except (ValueError, OSError) as error:
+                    return {"problem": f"the map's name and picture: {plain(error)}"}
+                files.update(looks)
+            name, other = (ownmap.PAK_NAME, edits.PAK_NAME) if beside else (edits.PAK_NAME, ownmap.PAK_NAME)
             built = self.builds / name
             edits.write_pak(built, files)
             installed = None
@@ -852,15 +968,30 @@ class Game:
                     (self.mods / name).write_bytes(built.read_bytes())
                     installed = str(self.mods / name)
                     folder = ownmap.script_folder(self.mods)
-                    if own:
-                        ownmap.install_script(folder, door)
+                    if beside:
+                        number = self.number_of(own) if own in self.mine else ownmap.MISSIONS[door]
+                        ownmap.install_script(folder, number, own, maplook.trial_lines(
+                            load_json(self.maps_dir / own / "map.json").get("trial")) if own in self.mine else None)
+                        label = (load_json(self.maps_dir / own / "map.json").get("name") if own in self.mine else "")
+                        ownmap.install_realms(folder.parent, label or own.replace("_", " ").title(), number, own,
+                                              maplook.trial_lines(load_json(self.maps_dir / own / "map.json").get("trial"))
+                                              if own in self.mine else None,
+                                              words=load_json(self.maps_dir / own / "map.json") if own in self.mine else None)
                     else:
                         ownmap.remove_script(folder)
+                        if folder:
+                            ownmap.remove_realms(folder.parent)
                 except PermissionError:
                     return {"problem": "the game is using the old mod file: close the game and build again"}
-        shared = sum(not f.startswith(ownmap.LOVIKA) for f in files) if own else 0
+        shared = sum(not f.startswith(ownmap.LOVIKA) and f not in looks for f in files) if own else 0
         return {"built": str(built), "installed": installed, "moves": count, "files": sorted(files),
-                "mission": door, "shared": shared}
+                "mission": door, "shared": shared, "text_from": text_from}
+
+    def build_in_place(self, group):
+        """Build a map of the user's own where Creeper Woods is. Unlike build_own it needs no UE4SS."""
+        if group not in self.mine:
+            return {"problem": "only a map of your own can stand in for a mission"}
+        return self.build(own=group, door=mymaps.LOOKS_LIKE, replace=True)
 
     def take_pak(self, name):
         """Remove one of our paks from the game, switched on or off. True if there was one."""
@@ -893,6 +1024,7 @@ class Game:
         try:
             removed = [name for name in (edits.PAK_NAME, ownmap.PAK_NAME) if self.take_pak(name)]
             if ownmap.script_folder(self.mods):
+                ownmap.remove_realms(ownmap.script_folder(self.mods).parent)
                 ownmap.remove_script(ownmap.script_folder(self.mods))
         except PermissionError:
             return {"problem": "the game is using the mod file: close the game first"}
@@ -1136,7 +1268,11 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/setblocks":
                 return self.send(self.game.put_blocks(body["group"], body["id"], body["blocks"]))
             if self.path == "/api/build":
-                return self.send(self.game.build())
+                return self.send(self.game.build_in_place(body["own"]) if body.get("own") else self.game.build())
+            if self.path == "/api/regions":          # the regions made for a map of the user's own
+                return self.send(self.game.regions(body["group"], body.get("regions")))
+            if self.path == "/api/look":             # a map of the user's own: its words and loading picture
+                return self.send(self.game.look(body["group"], body.get("look"), body.get("picture"), body.get("trial")))
             if self.path == "/api/newmap":
                 return self.send(self.game.new_map(body.get("name", "")))
             if self.path == "/api/buildown":
@@ -1161,7 +1297,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(self.first_run.status())
             if url.path in ("/", "/index.html"):
                 return self.send((HERE / "web" / "index.html").read_bytes(), "text/html; charset=utf-8")
-            if url.path in ("/viewer.js", "/blocks.js", "/select.js", "/missions.js", "/wholemap.js", "/ingame.js", "/grade.js", "/post.js"):
+            if url.path in ("/viewer.js", "/blocks.js", "/select.js", "/missions.js", "/wholemap.js", "/ingame.js", "/regions.js", "/grade.js", "/post.js", "/dxt1.js", "/look.js"):
                 return self.send((HERE / "web" / url.path[1:]).read_bytes(), "text/javascript; charset=utf-8")
             if url.path == "/api/missions":
                 return self.send({"missions": [each for name in missions.names(self.game)

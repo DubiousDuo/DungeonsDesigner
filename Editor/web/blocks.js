@@ -1128,6 +1128,7 @@ addEventListener('keydown', e => {
   if (e.code === 'Escape') return void (e.repeat || showPause());
   if (pressed(e, 'build')) return leaveBuild();
   if (pressed(e, 'inventory')) return openInventory();
+  if (pressed(e, 'region')) return void (e.repeat || makeRegion());     // regions.js: your own maps
   if (digit) return takeSlot(digit - 1);
   if (selectionKey(e)) return;
   if (pressed(e, 'rotate')) {

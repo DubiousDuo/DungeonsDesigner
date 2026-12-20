@@ -13,6 +13,7 @@ WALL, WALL_HEIGHT = 2, 3                # how thick and high the wall round the 
 DOOR_Z, DOOR_WIDE = 18, 12              # where the way through the wall is
 PACK = "SquidCoast"
 LOOKS_LIKE = "creeperwoods"             # the mission it is to the game: names, sounds and the like
+DEFAULT_SKY = "creeperwoods"            # the real level whose sky and light a new map borrows (its own id is left out)
 
 
 def slug(name, taken):
@@ -80,7 +81,7 @@ def with_door(tile):
 def level(tile_id):
     """The least a level needs: its look, its tiles and the order they come in."""
     return {
-        "id": LOOKS_LIKE, "resource-packs": [PACK], "object-groups": [f"{tile_id}/objectgroup"],
+        "ambience-level-id": DEFAULT_SKY, "resource-packs": [PACK], "object-groups": [f"{tile_id}/objectgroup"],
         "require-matching-doors": False, "stretches": [{"tiles": [tile_id]}], "objectives": [], "tiles": [],
         "props": [], "prop-groups": [], "tile-groups": [], "mob-groups": [], "dungeons": [], "challenges": [],
     }

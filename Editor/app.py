@@ -10,8 +10,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))     # works with python -I too
 from home import HOME  # noqa: E402
+from version import VERSION  # noqa: E402
 
-TITLE = "Dungeons Designer"
+TITLE = f"Dungeons Designer {VERSION}"
 if sys.stdout is None:                                       # the .exe has no console
     sys.stdout = sys.stderr = open(HOME / "designer.log", "w", encoding="utf-8", buffering=1)
 

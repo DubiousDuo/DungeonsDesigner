@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Dungeons cell editor</title>
+<title>Dungeons Designer 0.1</title>
 <style>
   * { box-sizing: border-box; }
   body { margin: 0; height: 100vh; display: grid; grid-template-columns: 250px 1fr; grid-template-rows: 1fr 26px;
@@ -53,6 +53,13 @@
   #here .heading { display: block; border-top: 1px solid #383b49; padding-top: 6px; }
   #here p { margin: 4px 0; color: #9a9eac; }
   #tools #here select { width: 100%; }
+  #regionTool { margin: 4px 0; border: 1px solid #7a5bc4; border-radius: 4px; padding: 4px 6px; }
+  #regionTool[hidden] { display: none; }
+  #regionTool p { margin: 4px 0; color: #9a9eac; }
+  #regionTool .chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 2px 0 6px; }
+  #regionTool select { width: 100%; }
+  #regionTool input { width: 38px; margin-left: 2px; background: #262935; color: inherit; border: 1px solid #383b49; border-radius: 4px; }
+  #regionList button.on { border-color: #fff; }
   #tools #here input { width: 58px; background: #262935; color: inherit; border: 1px solid #383b49; border-radius: 4px; }
   #here input:disabled { opacity: 0.5; }
   #here .part, #here .fight { padding: 6px 0; }
@@ -146,6 +153,44 @@
     <p style="margin:10px 0 0;text-align:right"><button id="newMapMake">Create</button> <button type="button" id="newMapCancel">Cancel</button></p>
   </form>
 </dialog>
+<dialog id="lookBox" style="width:420px;max-height:92vh;overflow-y:auto;background:#15161c;color:inherit;border:1px solid #383b49;border-radius:8px;padding:14px 18px">
+  <form method="dialog">
+    <h3 style="margin:0 0 4px;font-size:15px">Name, story and picture</h3>
+    <p style="margin:0 0 8px;color:#9a9eac">The game starts your map through Creeper Woods, so these replace Creeper Woods' words and picture while your map is in the game. A box left empty keeps Creeper Woods' own words.</p>
+    <label style="display:block;margin-bottom:6px">Sky and light (the game level it borrows them from) <select id="lookSky" style="width:100%;box-sizing:border-box;background:#262935;color:inherit;border:1px solid #383b49;border-radius:4px;padding:4px"></select></label>
+    <label style="display:block;margin-bottom:6px">Name <input id="lookName" maxlength="40" autocomplete="off" style="width:100%;box-sizing:border-box"></label>
+    <label style="display:block;margin-bottom:6px">Story title <input id="lookTitle" maxlength="60" autocomplete="off" placeholder="A Journey Begins..." style="width:100%;box-sizing:border-box"></label>
+    <label style="display:block;margin-bottom:6px">Story <textarea id="lookStory" maxlength="600" rows="4" style="width:100%;box-sizing:border-box;background:#262935;color:inherit;border:1px solid #383b49;border-radius:4px"></textarea></label>
+    <label style="display:block;margin-bottom:6px">Objective at the end point <input id="lookFinish" maxlength="60" autocomplete="off" placeholder="Find the Exit" style="width:100%;box-sizing:border-box"></label>
+    <label style="display:block;margin-bottom:6px">Objective for a fight <input id="lookFight" maxlength="60" autocomplete="off" placeholder="Survive The Fight" style="width:100%;box-sizing:border-box"></label>
+    <fieldset style="margin:8px 0;border:1px solid #383b49;border-radius:4px"><legend>Reward and modifiers</legend>
+      <p style="margin:0 0 6px;color:#9a9eac">Leave a box empty to change nothing. The game lends your map one of its daily trials and these replace what that trial has; one that lacks a setting can't take it (the log says so).</p>
+      <label style="display:block;margin-bottom:6px">End chest reward
+        <select id="trialRarity" style="width:100%;box-sizing:border-box;background:#262935;color:inherit;border:1px solid #383b49;border-radius:4px"><option value="">Creeper Woods' own</option><option value="COMMON">Common</option><option value="RARE">Rare</option><option value="UNIQUE">Unique</option></select></label>
+      <label style="display:block;margin-bottom:6px">Reward kind
+        <select id="trialType" style="width:100%;box-sizing:border-box;background:#262935;color:inherit;border:1px solid #383b49;border-radius:4px"><option value="">Creeper Woods' own</option><option value="MELEE">Melee weapon</option><option value="ARTIFACT">Artifact</option><option value="RANGED">Ranged weapon (untested)</option><option value="ARMOR">Armor (untested)</option></select></label>
+      <label style="display:block;margin-bottom:6px">Your speed (1 is normal) <input id="trialSpeed" type="number" min="0.25" max="3" step="0.05" style="width:90px"></label>
+      <label style="display:block;margin-bottom:6px">Enchantment on every player <input id="trialPlayer" maxlength="30" placeholder="e.g. ricochet" autocomplete="off" style="width:100%;box-sizing:border-box;background:#262935;color:inherit;border:1px solid #383b49;border-radius:4px"></label>
+      <label style="display:block;margin-bottom:6px">Enchantment on some mobs <input id="trialMob" maxlength="30" placeholder="e.g. freezing" autocomplete="off" style="width:100%;box-sizing:border-box;background:#262935;color:inherit;border:1px solid #383b49;border-radius:4px"></label>
+      <label style="display:block;margin-bottom:6px">Share of mobs that have it (0 to 1) <input id="trialChance" type="number" min="0" max="1" step="0.05" style="width:90px"></label>
+      <p style="margin:8px 0 6px;color:#9a9eac">More. The game only has these in some of its trials, and a trial that lacks one cannot take it: the log says which were set.</p>
+      <label style="display:block;margin-bottom:6px">Damage players deal (1 is normal) <input id="trialDamage" type="number" min="0.1" max="5" step="0.1" style="width:90px"></label>
+      <label style="display:block;margin-bottom:6px">Player health (1 is normal) <input id="trialHealth" type="number" min="0.1" max="5" step="0.1" style="width:90px"></label>
+      <label style="display:block;margin-bottom:6px">Mob speed (1 is normal) <input id="trialMobSpeed" type="number" min="0.25" max="3" step="0.05" style="width:90px"></label>
+      <label style="display:block;margin-bottom:6px">Health from emeralds <input id="trialEmerald" type="number" min="0" max="100" step="1" style="width:90px"></label>
+      <label style="display:block;margin-bottom:6px">Starting lives <input id="trialLives" type="number" min="0" max="9" step="1" style="width:90px"></label>
+      <label style="display:block;margin-bottom:6px">Swap melee mobs for <input id="trialMelee" maxlength="30" placeholder="e.g. skeleton, redstonecube" autocomplete="off" style="width:100%;box-sizing:border-box;background:#262935;color:inherit;border:1px solid #383b49;border-radius:4px"></label>
+      <label style="display:block;margin-bottom:6px">Share of melee mobs swapped (0 to 1) <input id="trialMeleeChance" type="number" min="0" max="1" step="0.05" style="width:90px"></label>
+      <label style="display:block;margin-bottom:6px">Swap ranged mobs for <input id="trialRanged" maxlength="30" placeholder="e.g. witch, spider" autocomplete="off" style="width:100%;box-sizing:border-box;background:#262935;color:inherit;border:1px solid #383b49;border-radius:4px"></label>
+      <label style="display:block;margin-bottom:6px">Share of ranged mobs swapped (0 to 1) <input id="trialRangedChance" type="number" min="0" max="1" step="0.05" style="width:90px"></label>
+    </fieldset>
+    <div style="margin:8px 0">Loading picture (cut to 16:9)<br>
+      <img id="lookPic" alt="" hidden style="width:100%;margin:4px 0;border-radius:4px">
+      <input type="file" id="lookFile" accept="image/*"> <button type="button" id="lookNoPic" hidden>Use Creeper Woods'</button></div>
+    <p id="lookNote" style="margin:6px 0 0"></p>
+    <p style="margin:10px 0 0;text-align:right"><button id="lookSave">Save</button> <button type="button" id="lookClose">Close</button></p>
+  </form>
+</dialog>
 <main>
   <canvas id="view"></canvas>
   <div id="travel"></div>
@@ -199,6 +244,12 @@
     <button id="editMode" class="wide" aria-pressed="false">Prefab mode</button>
     <button id="buildMode" class="wide">Build mode</button>
     <button id="resetPlace" class="wide" title="Put this location back as the game has it">Reset this location</button>
+    <div id="regionTool" hidden>
+      <button id="openLook" class="wide" title="What this map is called in the game, its story, its objective words and its loading picture">Name, story and picture…</button>
+      <button id="makeRegion" class="wide" title="A region where you are looking (V)">Make Region</button>
+      <div id="regionList"></div>
+      <div id="regionForm"></div>
+    </div>
     <div id="editPanel" hidden>
       <div id="picked"></div>
       <div id="position" hidden>
@@ -282,6 +333,9 @@
 <script src="blocks.js"></script><script src="ingame.js"></script>
 <script src="select.js"></script>
 <script src="missions.js"></script>
+<script src="dxt1.js"></script>
+<script src="regions.js"></script>
+<script src="look.js"></script>
 <script src="wholemap.js"></script>
 </body>
 </html>
