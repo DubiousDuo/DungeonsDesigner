@@ -952,7 +952,8 @@ class Game:
                     pictured = (home / "picture.dxt1").read_bytes() if (home / "picture.dxt1").is_file() else None
                     looks, text_from = maplook.files(self.content, self.mods, load_json(home / "map.json"), pictured,
                                                      skip=(ownmap.PAK_NAME, edits.PAK_NAME),
-                                                     level=ownmap.level_name(own), number=self.number_of(own))
+                                                     level=ownmap.level_name(own) if beside else None,
+                                                     number=self.number_of(own) if beside else None)
                 except (ValueError, OSError) as error:
                     return {"problem": f"the map's name and picture: {plain(error)}"}
                 files.update(looks)
@@ -961,6 +962,14 @@ class Game:
             edits.write_pak(built, files)
             installed = None
             dll = False
+            notes = []
+            if own in self.mine:
+                if not any(region["kind"] == "finish" for region in myregions.load(self.maps_dir / own)):
+                    notes.append("This map has no end point, so it can only be left through the menu. "
+                                 "Make Region, type End point, puts one where you want it.")
+                if beside and maplook.trial_lines(load_json(self.maps_dir / own / "map.json").get("trial")):
+                    notes.append("Reward and modifiers are not applied to a map in Custom Realms (it pays a random "
+                                 "normal reward); they work when the map stands in for Creeper Woods (Build mod).")
             if self.mods:
                 try:
                     self.mods.mkdir(exist_ok=True)
@@ -979,14 +988,21 @@ class Game:
                                               if own in self.mine else None,
                                               words=load_json(self.maps_dir / own / "map.json") if own in self.mine else None)
                     else:
-                        ownmap.remove_script(folder)
+                        trial = (maplook.trial_lines(load_json(self.maps_dir / own / "map.json").get("trial"))
+                                 if own in self.mine else None)
+                        if trial and folder:        # its reward and modifiers need the script, with the mission's own file
+                            ownmap.install_script(folder, ownmap.MISSIONS[door], own, trial, level=door)
+                        else:
+                            ownmap.remove_script(folder)
+                            if trial:
+                                notes.append("The reward and modifiers need UE4SS in the game, so they were left out.")
                         if folder:
                             ownmap.remove_realms(folder.parent)
                 except PermissionError:
                     return {"problem": "the game is using the old mod file: close the game and build again"}
         shared = sum(not f.startswith(ownmap.LOVIKA) and f not in looks for f in files) if own else 0
         return {"built": str(built), "installed": installed, "moves": count, "files": sorted(files),
-                "mission": door, "shared": shared, "text_from": text_from, "dll": dll}
+                "mission": door, "shared": shared, "text_from": text_from, "dll": dll, "notes": notes}
 
     def build_in_place(self, group):
         """Build a map of the user's own where Creeper Woods is. Unlike build_own it needs no UE4SS."""
@@ -1022,13 +1038,24 @@ class Game:
         """Take our mods out of the game. The moves stay in the project."""
         if not self.mods:
             return {"removed": None}
-        try:
-            removed = [name for name in (edits.PAK_NAME, ownmap.PAK_NAME) if self.take_pak(name)]
-            if ownmap.script_folder(self.mods):
-                ownmap.remove_realms(ownmap.script_folder(self.mods).parent)
-                ownmap.remove_script(ownmap.script_folder(self.mods))
-        except PermissionError:
-            return {"problem": "the game is using the mod file: close the game first"}
+        removed, stuck = [], []
+        for name in (edits.PAK_NAME, ownmap.PAK_NAME):          # each part on its own, so one that is in use
+            try:                                                # does not stop the others
+                if self.take_pak(name):
+                    removed.append(name)
+            except PermissionError:
+                stuck.append(name)
+        folder = ownmap.script_folder(self.mods)
+        if folder:
+            for what, work in (("the Custom Realms map and its reward helper", lambda: ownmap.remove_realms(folder.parent)),
+                               ("the script mod", lambda: ownmap.remove_script(folder))):
+                try:
+                    work()
+                except PermissionError:
+                    stuck.append(what)
+        if stuck:
+            return {"problem": "the game is using " + ", ".join(stuck) + ": close the game and press this again"
+                               + (f" (already taken out: {', '.join(removed)})" if removed else "")}
         return {"removed": ", ".join(removed) or None}
 
     def placements(self, group, tile_id, tile, animations, systems, chests):

@@ -81,9 +81,11 @@ def script_folder(mods):
     return None
 
 
-def install_script(folder, number, name, trial=None):
+def install_script(folder, number, name, trial=None, level=None):
     """Put our script mod in `folder`. number: the mission number the map is started as. trial: {setting: value} for
-    the map's reward and modifiers, if it has any (not for a number of our own: lending one there crashed the game)."""
+    the map's reward and modifiers, if it has any (not for a number of our own: lending one there crashed the game).
+    level: the level file name the mission is started as, if not the one of the map `name` (a map that stands in
+    for a mission keeps that mission's own file name, so only its reward and modifiers need the script)."""
     if number >= NEW_FIRST:
         trial = None
     (folder / "Scripts").mkdir(parents=True, exist_ok=True)
@@ -94,7 +96,7 @@ def install_script(folder, number, name, trial=None):
         shown.unlink(missing_ok=True)
     shutil.copyfile(SCRIPT, folder / "Scripts" / "main.lua")
     (folder / "enabled.txt").write_text("", encoding="utf-8")
-    (folder / "swap.txt").write_text(f"{number}={level_name(name)}\n", encoding="utf-8")
+    (folder / "swap.txt").write_text(f"{number}={level or level_name(name)}\n", encoding="utf-8")
 
 
 REALMS_NAME = "CustomRealms"

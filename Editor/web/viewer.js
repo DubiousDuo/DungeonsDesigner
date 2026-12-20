@@ -2661,7 +2661,7 @@ $('build').onclick = async () => {
     else if (reply.installed && own) note('Your map is in the game. Restart the game, then pick Creeper Woods on the '
       + 'mission map to play it. "Take mod out of game" gives the real one back.'
       + (reply.dll ? ' It also put a small reward helper (RewardFix, a .dll) in the game\'s UE4SS Mods folder, so your map can pay a reward; '
-        + 'it is taken out with the mod.' : ''));
+        + 'it is taken out with the mod.' : '') + (reply.notes || []).map(n => ' ' + n).join(''));
     else if (reply.installed) note(`In the game folder: ${reply.installed}. Start the game (restart it if it was open).`);
     else note(`Built: ${reply.built}. The game folder wasn't found, so copy it into Paks\\~mods yourself.`);
   } catch (error) { note(error.message, true); }
@@ -2697,7 +2697,9 @@ $('buildOwn').onclick = async () => {
     if (reply.problem) return note(`Not built: ${reply.problem}.`, true);
     const shared = (reply.shared ? ' Moved props and objects live in files the real map shares, so they show there too.' : '');
     note(`Your map is in the game. Restart the game, then pick ${reply.mission} on the mission map to play it. `
-      + `"Take mod out of game" gives the real one back.${shared}`);
+      + `"Take mod out of game" gives the real one back.${shared}`
+      + (reply.dll ? ' It also put a small reward helper (RewardFix, a .dll) in the game\'s UE4SS Mods folder, so your map can pay a reward; it is taken out with the mod.' : '')
+      + (reply.notes || []).map(n => ' ' + n).join(''));
   } catch (error) { note(error.message, true); }
 };
 $('unbuild').onclick = async () => {
