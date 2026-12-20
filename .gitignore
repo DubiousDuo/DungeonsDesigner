@@ -17,3 +17,28 @@ level-texts.txt
 /dist/
 /webview/
 /designer.log
+/Other Information/Memory Scan/
+/Other Information/Ghidra/
+/Other Information/Level File Keys.md
+/Scripts/StoreProbe/Store/*.dat
+/Store/*.dat
+
+# native research tools (they hold game addresses and findings): kept home. Only Native/RewardFix is public.
+/Native/RewardTracer/
+/Native/SlotRecords/
+# build leftovers (the dll the Designer ships is Editor/gamemod/RewardFix/main.dll, built from Native/RewardFix)
+/Native/*/*.obj
+/Native/*/*.lib
+/Native/*/*.exp
+/Native/*/main.dll
+# decompiled reads of the game's own blueprints: game-derived, never published
+/Other Information/Blueprint Reads/
+
+# the Designer's own project data (your edits and their backups): personal, never published
+/Projects/
+# a screenshot of a private conversation (permission from another modder): not published without their say
+/Other Information/Permissions/
+# a list of names taken from the game's object dump: game-derived
+/Other Information/Game Functions To Use.md
+# lists game addresses of crash sites and patch points: held back until it is decided whether to publish it
+/Other Information/Scripting Feasibility.md

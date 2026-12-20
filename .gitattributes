@@ -1,0 +1,5 @@
+# store text files with LF in the repo; Windows editors may keep CRLF in the working copy
+* text=auto
+*.dll binary
+*.png binary
+*.dxt1 binary
