@@ -44,7 +44,7 @@ function madeOutlines() {
 
 // ---- moving and resizing a region with the mouse ---------------------------
 // Four corners of the bottom, and the middle of the top and of the bottom, can be dragged.
-const HANDLE = 0.8, SHOWN = 0.25;                              // the grab area is bigger than the little box drawn
+const HANDLE = 0.35, SHOWN = 0.25;                             // the grab area is just a little bigger than the box drawn
 // A filled box (for the resize handles), drawn like an outline but as triangles.
 function solidBox(low, side, tint, kind) {
   const [x0, y0, z0] = low, [x1, y1, z1] = low.map(v => v + side);
