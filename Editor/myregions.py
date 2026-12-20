@@ -81,6 +81,14 @@ def place(tile, regions):
         elif kind == "chest":                   # the spot that starts the fight, and the spot the chest appears on
             areas.append(_area("trigger", f"{name}_trigger", "", region))
             areas.append(_area("loot", f"{name}_reward", "", region))
+            # the fight's mobs come out of spawn spots tagged "arena" (the game's are 2 by 1 by 2); without any the
+            # fight has nobody to fight and never ends
+            for spot in edits.markers(_area("spawn", "", "arena", region), 4):
+                spot["size"] = [min(2, region["size"][0]), 1, min(2, region["size"][2])]
+                spot["pos"] = [min(spot["pos"][0], region["pos"][0] + region["size"][0] - spot["size"][0]),
+                               spot["pos"][1],
+                               min(spot["pos"][2], region["pos"][2] + region["size"][2] - spot["size"][2])]
+                areas.append(spot)
     return {**tile, "regions": areas}
 
 
