@@ -9,6 +9,7 @@ const REGION_KINDS = [
   ['checkpoint', 'Checkpoint', 'Where you come back after falling or dying.', [0.7, 0.5, 1]],
   ['death', 'Death zone', 'Walking in here counts as falling out of the map.', [0.8, 0.1, 0.1]],
 ];
+let undoStack = [], redoStack = [], lastSnap = null, regionClipboard = null;
 let myRegions = [], regionsFor = null, chosenRegion = -1, mobNames = [], regionSaves = Promise.resolve(), regionEdit = 0;
 
 const ownMap = () => !!tile?.group.startsWith('my_');
@@ -21,6 +22,7 @@ function madeOutlines() {
     regionsFor = tile;
     myRegions = [];
     chosenRegion = -1;
+    undoStack = []; redoStack = []; lastSnap = null;
     $('regionTool').hidden = !ownMap();
     drawRegions();
     if (ownMap()) loadRegions();
@@ -87,7 +89,7 @@ function planePoint(line, flat, at) {
   return t > 0 ? eye.map((v, k) => v + dir[k] * t) : null;
 }
 
-let regionDrag = null, regionDown = null;
+let regionDrag = null;
 function dragRegion(e) {
   const r = canvas.getBoundingClientRect(), line = ray(e.clientX - r.left, e.clientY - r.top);
   const d = regionDrag, region = myRegions[chosenRegion];
@@ -117,12 +119,13 @@ function dragRegion(e) {
 }
 
 canvas.addEventListener('pointerdown', e => {
-  regionDown = null;
   if (e.button !== 0 || !ownMap() || building || flying || carrying || mode !== 'blender' && mode !== 'game') return;
   const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, region = myRegions[chosenRegion];
-  regionDown = { x: e.clientX, y: e.clientY, px: x, py: y };
   let name = region && handleAt(x, y);
-  if (!name && region && regionsAt(x, y)[0] === chosenRegion) name = 'move';
+  if (!name && region && regionsAt(x, y)[0] === chosenRegion) {
+    const template = editing ? pickThing(x, y) : null;           // the map's own, smaller region is under the mouse
+    if (!template || tile.movable[template].size[0] * tile.movable[template].size[2] >= region.size[0] * region.size[2]) name = 'move';
+  }
   if (!name) return;                                            // not on the chosen one: the view turns as always
   const line = ray(x, y);
   const flat = name === 'move' ? !e.shiftKey : name.startsWith('x');
@@ -142,18 +145,69 @@ canvas.addEventListener('pointerup', e => {
     e.stopImmediatePropagation();
     const changed = regionDrag.changed;
     regionDrag = null;
-    if (changed) { regionDown = null; keepRegions(); return; }          // moved: done; if not, it was only a click
+    if (changed) keepRegions();
+    else pickAt(e);                                            // nothing moved: it was only a click
   }
-  // a click, not a drag: the region under the mouse becomes the chosen one; clicking the same spot again moves to the next
-  const down = regionDown;
-  regionDown = null;
-  if (!down || !ownMap() || building || Math.abs(e.clientX - down.x) + Math.abs(e.clientY - down.y) >= 5) return;
-  const hit = regionsAt(down.px, down.py);
-  if (!hit.length) return;
-  const here = hit.indexOf(chosenRegion), same = here >= 0 && hit[here + 1] !== undefined
-    && myRegions[hit[here + 1]].pos.join() === myRegions[chosenRegion].pos.join()
-    && myRegions[hit[here + 1]].size.join() === myRegions[chosenRegion].size.join();
-  chooseRegion(same ? hit[here + 1] : hit[0]);
+}, true);
+
+// A click on the view (called from pickAt). Your own regions and the map's own ones (player start, exits) share the
+// view, so only one of them is chosen: the smaller one under the mouse. True when one of your regions took the click.
+function chooseAt(x, y) {
+  if (!ownMap() || building) return false;
+  const hit = regionsAt(x, y), template = editing ? pickThing(x, y) : null;
+  const small = template && tile.movable[template].size[0] * tile.movable[template].size[2];
+  if (!hit.length || (template && small < myRegions[hit[0]].size[0] * myRegions[hit[0]].size[2])) {
+    if (template && chosenRegion >= 0) chooseRegion(-1);        // the map's own region is picked instead
+    return false;
+  }
+  const here = hit.indexOf(chosenRegion), next = hit[here + 1];
+  const same = here >= 0 && next !== undefined && myRegions[next].pos.join() === myRegions[chosenRegion].pos.join()
+    && myRegions[next].size.join() === myRegions[chosenRegion].size.join();      // stacked: a click steps to the next
+  chooseRegion(same ? next : hit[0]);
+  if (picked) select(null);
+  return true;
+}
+
+// Ctrl+C, X, V copy, cut and paste the chosen region; Ctrl+Z and Ctrl+Y undo and redo changes to regions.
+function stepRegions(back) {
+  const from = back ? undoStack : redoStack, to = back ? redoStack : undoStack;
+  if (!from.length) return false;
+  to.push(JSON.stringify(myRegions));
+  myRegions = JSON.parse(from.pop());
+  if (chosenRegion >= myRegions.length) chosenRegion = -1;
+  keepRegions(true);
+  drawRegions();
+  showRegionBoxes();
+  return true;
+}
+addEventListener('keydown', e => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.repeat || building || flying || !ownMap()
+      || e.target.matches('input, select, textarea') || document.querySelector('dialog[open]')) return;
+  const region = myRegions[chosenRegion], code = e.code || `Key${e.key.toUpperCase()}`;
+  let done = false;
+  if (code === 'KeyC' && region) {
+    regionClipboard = structuredClone(region);
+    status('Region copied. Ctrl+V pastes it where you look.');
+    done = true;
+  } else if (code === 'KeyX' && region) {
+    regionClipboard = structuredClone(region);
+    myRegions.splice(chosenRegion, 1);
+    chosenRegion = -1;
+    keepRegions(); drawRegions(); showRegionBoxes();
+    done = true;
+  } else if (code === 'KeyV' && regionClipboard) {
+    const made = structuredClone(regionClipboard);
+    made.pos = lookedSpot().map((v, k) => Math.min(v, tile.size[k] - made.size[k]));
+    myRegions.push(made);
+    keepRegions();
+    chooseRegion(myRegions.length - 1);
+    done = true;
+  } else if (code === 'KeyZ' && !e.shiftKey) {
+    done = stepRegions(true);
+  } else if (code === 'KeyY' || (code === 'KeyZ' && e.shiftKey)) {
+    done = stepRegions(false);
+  }
+  if (done) { e.preventDefault(); e.stopImmediatePropagation(); }
 }, true);
 
 // Delete or Backspace takes the chosen region away.
@@ -177,6 +231,7 @@ async function loadRegions() {
     const reply = await request('/api/regions', { group: at.group });
     if (tile !== at || reply.problem) return;
     myRegions = reply.regions;
+    lastSnap = JSON.stringify(myRegions);
     mobNames = reply.types;
     drawRegions();
     showRegionBoxes();
@@ -186,7 +241,14 @@ async function loadRegions() {
 }
 
 // One save after another, so an older one can never land on top of a newer.
-function keepRegions() {
+function keepRegions(fromHistory = false) {
+  const now = JSON.stringify(myRegions);                       // one undo step for each finished change
+  if (!fromHistory && lastSnap !== null && lastSnap !== now) {
+    undoStack.push(lastSnap);
+    if (undoStack.length > 100) undoStack.shift();
+    redoStack = [];
+  }
+  lastSnap = now;
   const group = tile.group, regions = structuredClone(myRegions), mine = ++regionEdit;
   regionSaves = regionSaves.then(async () => {
     try {

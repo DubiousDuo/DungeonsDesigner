@@ -2922,6 +2922,7 @@ const clampPitch = p => Math.min(MAX_PITCH, Math.max(-MAX_PITCH, p));
 function pickAt(e) {
   if (!tile) return;
   const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  if (typeof chooseAt === 'function' && chooseAt(x, y)) return;       // regions.js: a region of your own map was chosen
   if (editing) { select(pickThing(x, y)); describe(null); }
   else describe(pick(x, y));
 }

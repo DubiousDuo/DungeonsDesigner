@@ -42,7 +42,8 @@ Your maps are kept in `Projects\Maps`.
 **Make Region** (or **V**) puts a region where you are looking, on your own maps only. Set its size and pick a type:
 mobs standing there, a fight to clear, an end point, player start, checkpoint or death zone. Then **Build mod**.
 Click a region to choose it, drag it to move it (hold Shift to move it up and down), and drag the yellow boxes on its
-corners, top and bottom to resize it. **Delete** or **Backspace** removes the chosen region.
+corners, top and bottom to resize it. **Delete** or **Backspace** removes the chosen region. **Ctrl+C**, **Ctrl+X** and
+**Ctrl+V** copy, cut and paste it (where you look), and **Ctrl+Z** / **Ctrl+Y** undo and redo region changes.
 Without an **End point** region nothing ends the map: leave through the menu. Finishing a map pays out Creeper Woods'
 end chest (the game counts it as completing Creeper Woods).
 
