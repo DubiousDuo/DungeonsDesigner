@@ -26,6 +26,32 @@ def save(home, regions):
     fresh.replace(home / "regions.json")
 
 
+def adopt(home):
+    """Maps made before the player start was a region of its own had one in the tile file, which could only be moved.
+    Turn it into a made Player start region (unless the map has one already) and take it out of the tile file."""
+    path = home / "objectgroup.json"
+    document = json.loads(path.read_text(encoding="utf-8"))
+    tile = document["objects"][0]
+    areas = tile.get("regions", [])
+    old = [area for area in areas if area.get("name") == "playerstart"]
+    if not old:
+        return
+    made = load(home)
+    if not any(region["kind"] == "start" for region in made):
+        save(home, [{"kind": "start", "pos": list(old[0]["pos"]), "size": list(old[0]["size"]), "mobs": []}] + made)
+    tile["regions"] = [area for area in areas if area.get("name") != "playerstart"]
+    backup = home / "objectgroup.before-player-start.json"            # kept, in case the old file is wanted
+    if not backup.exists():
+        backup.write_bytes(path.read_bytes())
+    fresh = home / "objectgroup.tmp"
+    fresh.write_text(json.dumps(document), encoding="utf-8")
+    fresh.replace(path)
+
+
+def has_start(home):
+    return any(region["kind"] == "start" for region in load(home))
+
+
 def clean(regions, size, types):
     """What the page sent, held to what the map can take. `size` is the tile's, `types` every mob there is."""
     out = []

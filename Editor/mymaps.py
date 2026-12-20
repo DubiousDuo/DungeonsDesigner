@@ -32,7 +32,7 @@ def _packed(raw):
 
 
 def tile(tile_id):
-    """A flat grass floor with a low wall round it, the player's start in the middle and a door in one side."""
+    """A flat grass floor with a low wall round it and a door in one side."""
     sx, sy, sz = SIZE
     count = sx * sy * sz
     ids, height, walk, region = bytearray(count), bytearray(sx * sz), bytearray(sx * sz), bytearray(sx * sz)
@@ -53,8 +53,7 @@ def tile(tile_id):
         "height-plane": _packed(height), "walkable-plane": _packed(walk),
         "region-plane": _packed(region), "region-y-plane": _packed(height),
         "doors": [],
-        "regions": [{"type": "trigger", "name": "playerstart", "tags": "playerstart", "locked": False,
-                     "pos": [sx // 2 - 2, GROUND + 1, sz // 2 - 2], "size": [5, 1, 5]}],
+        "regions": [],
     })
 
 
@@ -98,4 +97,8 @@ def create(folder, name):
     (home / "objectgroup.json").write_text(json.dumps({"objects": [tile(made)]}), encoding="utf-8")
     (home / "level.json").write_text(json.dumps(level(made), indent=2), encoding="utf-8")
     (home / "map.json").write_text(json.dumps({"name": name}), encoding="utf-8")
+    # the player start is a region like any other: it can be moved, copied, resized and deleted
+    (home / "regions.json").write_text(json.dumps([{
+        "kind": "start", "pos": [SIZE[0] // 2 - 2, GROUND + 1, SIZE[2] // 2 - 2], "size": [5, 1, 5], "mobs": []}],
+        indent=2), encoding="utf-8")
     return home

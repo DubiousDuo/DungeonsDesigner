@@ -44,7 +44,8 @@ mobs standing there, a fight to clear, an end point, player start, checkpoint or
 Click a region to choose it, drag it to move it (hold Shift to move it up and down), and drag the yellow boxes on its
 corners, top and bottom to resize it. **Delete** or **Backspace** removes the chosen region. **Ctrl+C**, **Ctrl+X** and
 **Ctrl+V** copy, cut and paste it (where you look), and **Ctrl+Z** / **Ctrl+Y** undo and redo region changes.
-Without an **End point** region nothing ends the map: leave through the menu. Finishing a map pays out Creeper Woods'
+A new map starts with one **Player start** region, like any other region: move, resize, copy or delete it. A map
+with no Player start can't be built (an error says so). Without an **End point** region nothing ends the map: leave through the menu. Finishing a map pays out Creeper Woods'
 end chest (the game counts it as completing Creeper Woods).
 
 **Name, story and picture…** (above Make Region) sets what your map is called in the game, its story, the words of its

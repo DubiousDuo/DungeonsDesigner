@@ -117,6 +117,7 @@ class Game:
                 self.problems.append(f"{home.name}: {e}")
 
     def add_map(self, home):
+        myregions.adopt(home)
         name = load_json(home / "map.json")["name"]
         self.group_pack[home.name] = load_json(home / "level.json")["resource-packs"][0].lower()
         self.groups[home.name] = home / "objectgroup.json"
@@ -864,6 +865,9 @@ class Game:
         Given a level's name as `own`, pack only that level, as a map of its own beside the real one, or with
         `replace` in the place of the mission named by `door`.
         """
+        if own in self.mine and not myregions.has_start(self.maps_dir / own):
+            return {"problem": "this map has no Player start region, so players would have nowhere to appear. "
+                               "Make Region, choose Player start, and put it where they should begin"}
         with self.edit_lock:
             files, count = {}, 0
             source, uses, changed = None, None, {}      # for a map of its own

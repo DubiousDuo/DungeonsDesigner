@@ -5,7 +5,7 @@ const REGION_KINDS = [
   ['mobs', 'Mobs standing here', 'These are here from the start.', [1, 0.3, 0.3]],
   ['fight', 'Fight (objective)', 'An objective: beat these mobs. Fights come in the order you made them.', [1, 0.5, 0.1]],
   ['finish', 'End point', 'Reach it to complete the objective. Comes after any fights.', [0.3, 1, 0.4]],
-  ['start', 'Player start', 'Where you appear. It replaces the one the map came with.', [0.35, 0.7, 1]],
+  ['start', 'Player start', 'Where you appear. A map needs one to be built.', [0.35, 0.7, 1]],
   ['checkpoint', 'Checkpoint', 'Where you come back after falling or dying.', [0.7, 0.5, 1]],
   ['death', 'Death zone', 'Walking in here counts as falling out of the map.', [0.8, 0.1, 0.1]],
 ];
