@@ -27,47 +27,57 @@ To change folders later: **Settings > Game files and folders**.
 Your changes are saved in `Projects\mod.json`. The game's own files are never changed.
 
 ## In a window of its own
-Run `build.bat` once (it needs Python, and `python -m pip install pyinstaller pywebview`), then start
-`DungeonsDesigner.exe`. It keeps your settings and projects in the folder it is in. `Editor\\Open Viewer.bat` still
-opens it in the browser. Settings kept by the browser, such as key binds, don't carry over to the window.
+`DungeonsDesigner.exe` is the same editor in a window of its own, with no Python needed. It keeps your settings and
+projects in the folder it is in. (Windows may warn about an unknown publisher: the file is not signed.) To make it
+yourself, run `build.bat` once (it needs Python and `python -m pip install pyinstaller pywebview`).
+`Editor\Open Viewer.bat` still opens the editor in the browser. Settings kept by the browser, such as key binds,
+don't carry over to the window.
 
 ## A new map from nothing
-Press **+ Create empty map…** above the list and name it. You get a flat floor with a wall round it, one door in the wall and the player's
-start in the middle. Build on it, then press **Build mod** in Prefab mode. Your map takes Creeper Woods' place: pick
-that on the mission map to play it, and press **Take mod out of game** to get the real one back. Until you give it an end point (see below), leave through the menu. Your maps are kept in `Projects\Maps`.
+Press **+ Create empty map…** above the list and name it. You get a flat floor with a wall round it, one door in the
+wall and the player's start in the middle. Build on it, then press **Build mod** in Prefab mode. Your map takes Creeper
+Woods' place: pick that on the mission map to play it, and press **Take mod out of game** to get the real one back.
+Your maps are kept in `Projects\Maps`.
 
 **Make Region** (or **V**) puts a region where you are looking, on your own maps only. Set its size and pick a type:
-mobs standing there, a fight to clear, an end point, player start, checkpoint, death zone or a reward chest (two zombies come when you step there; beat them and a wooden chest appears; not yet tried in the game). Then
-**Build mod**. Standing mobs and the end point work in the game; fights are not yet tried. The objective text is borrowed
-from Creeper Woods. Finishing your map pays out Creeper Woods' end chest (the game is expected to count it as completing
-Creeper Woods on that difficulty).
-
-**Build as its own map** works on your maps too and leaves Creeper Woods' level file in place (needs UE4SS).
+mobs standing there, a fight to clear, an end point, player start, checkpoint or death zone. Then **Build mod**.
+Without an **End point** region nothing ends the map: leave through the menu. Finishing a map pays out Creeper Woods'
+end chest (the game counts it as completing Creeper Woods).
 
 **Name, story and picture…** (above Make Region) sets what your map is called in the game, its story, the words of its
-objectives and its loading picture. Your map is started through Creeper Woods, so these replace Creeper Woods' words and
-loading picture while the mod is in the game; a box left empty keeps Creeper Woods' own. Press **Build mod** to put them
-in. A picture is cut to 16:9. Text is English only, and it is built on the newest text file another mod already has, so
-build again after adding or changing a mod that changes the game's text. The same dialog sets the **reward and modifiers**: the end chest's rarity and kind, your speed, an enchantment on every player (for example ricochet) and one on a share of the mobs (for example freezing). The game lends your map one of its daily trials and these replace what that trial has, so it can also set damage, player health, mob speed, health from emeralds, starting lives, and swapping a share of melee or ranged mobs for another mob (for example skeleton or witch). The game's own trials carry only about three modifiers each, so a combination no single trial holds cannot all be applied; a setting the chosen trial lacks cannot be applied; `DesignerMaps\log.txt` in the game's UE4SS Mods folder says which were. Seen working in the game with a test script; the dialog itself is checked outside it.
+objectives and its loading picture. A map that takes Creeper Woods' place replaces Creeper Woods' words and loading
+picture while the mod is in the game; a box left empty keeps Creeper Woods' own. A picture is cut to 16:9. Text is
+English only, and it is built on the newest text file another mod already has, so build again after adding or
+changing a mod that changes the game's text.
+The same dialog sets the **reward and modifiers** (the end chest's rarity and kind, your speed and the like). They
+need UE4SS and apply only to a map that takes Creeper Woods' place, not to one in Custom Realms.
 
-The test version of this (a name,
-story and picture made by a script) was seen working in the game; the Designer's dialog itself was checked outside it.
-
-## A map of its own (new, little tested)
-**Build mod** replaces the mission's files. **Build as its own map** packs your version of the mission you are
-looking at under a file name of its own, and leaves the real level file as it is. When you pick the mission, a small
-script has the game ask for your file instead; the mission's rewards, cinematic and speech stay.
+## A map of its own: Custom Realms
+**Build as its own map** packs your map under a file name and mission number of its own (200 and up) and leaves
+Creeper Woods as it is. Your maps then appear as a diamond in a fourth realm on the mission map, beside the game's
+three, and you start one from there.
 
 - It needs UE4SS in the game (the Dungeons Mod Manager can install it).
-- Restart the game, then pick the original mission on the mission map: your version starts in its place.
-- **Take mod out of game** gives the real one back.
-- **Custom Realms (new, not yet played):** the build also adds a **Custom Realms** tab to the mission map. Press it and your
-  maps appear beside it as buttons; press one to start it, with no need to pick Creeper Woods first. The list is
-  `CustomRealms\maps.txt` in the game's UE4SS Mods folder, one line per map (`Name | mission number | level file`); other
-  maps can add a line of their own. Your map still borrows Creeper Woods' rewards and story. If a button can't start the
-  map it picks the mission on the map instead, and you press Start.
-- Tile and mob changes go into your copy. Moved props and objects are in files the real map shares.
-- Play offline and solo. Multiplayer and the loading screen's name and art are untried.
+- The build puts two things in the game's UE4SS `Mods` folder: **CustomRealms** (a script that adds the realm) and
+  **RewardFix**, a small `.dll` that lets your map pay a reward at the end. It is the only compiled part: its source
+  is `Native\RewardFix` and the README there has its SHA-256. It checks the game's code before it does anything and
+  switches itself off if the game is not the version it knows. Like every UE4SS mod it can look like malware to a
+  scanner, because it patches the running game in memory.
+- Restart the game after building. **Take mod out of game** (with the game closed) removes the map, the realm and
+  RewardFix.
+- A custom map pays a **random reward** from the game's normal pools. You can't choose it yet.
+- Your map borrows Creeper Woods' look and sound. Its end has **no cinematic, subtitles or music**, and the loading
+  screen's "Travelling to" name is blank.
+- Play offline and solo. Multiplayer is untried.
+
+Settings for how the realm is shown are in `CustomRealms\mode.txt` in the same folder (the build writes a default and
+never overwrites yours).
+
+## Build as its own map for a game mission
+The same button on a game mission's map packs your version of that mission under a file name of its own and leaves the
+real level file as it is. When you pick the mission, a small script has the game ask for your file instead. It needs
+UE4SS. **Take mod out of game** gives the real one back. Tile and mob changes go into your copy. Moved props and
+objects are in files the real map shares.
 
 ## Whole map
 Pick a mission in **Whole map of a mission** above the list to see its tiles joined. Click a tile's name in the view
@@ -88,10 +98,14 @@ keys. Left click breaks the block under the cursor, right click places one, E pi
 - `settings.json` holds your key. Don't share it, or the `Game files` folder.
 
 ## Not working yet
+- **Chests in your own maps.** The game places a chest as an object in a tile's map file, which the Designer can't
+  make yet. (A region that tried to give one with a fight did nothing.)
+- Custom Realms maps: no choice of reward, no end cinematic, subtitles or music, and a blank loading-screen name.
 - A copied merchant shares the original's stock.
 - Fire blocks, piston heads, redstone wire colour and the enchanting table's book don't show in game.
 - The added fire object works in the camp only.
 - The viewer is close to the game, not identical.
 - No scripting, or changing which tiles a mission is made of.
 - In the whole map, one tile is edited at a time: nothing can be placed or dragged across a tile edge.
-- Mobs on a single spawn spot and changed chests are new and little tested.
+- Mobs on a single spawn spot and changed chests are new and little tested. Fight regions and the reward and modifiers
+  settings have had little play.

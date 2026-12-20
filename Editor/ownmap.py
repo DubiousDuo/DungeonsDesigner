@@ -115,6 +115,7 @@ def _realm_lines(folder, level):
                                  not line.rsplit("|", 1)[-1].strip().startswith(own))]
 
 
+REALMS_MODE = "grid page real realm4 inside"       # what customrealms.lua reads from mode.txt (kept if the file exists)
 REWARD_NAME = "RewardFix"
 REWARD_DLL = Path(__file__).resolve().parent / "gamemod" / REWARD_NAME / "main.dll"
 
@@ -162,6 +163,8 @@ def install_realms(mods, label, number, name, trial=None, words=None):
     (folder / "Scripts").mkdir(parents=True, exist_ok=True)
     shutil.copyfile(REALMS_SCRIPT, folder / "Scripts" / "main.lua")
     (folder / "enabled.txt").write_text("", encoding="utf-8")
+    if not (folder / "mode.txt").exists():                  # how the maps are shown: a 4th realm on the map screen
+        (folder / "mode.txt").write_text(REALMS_MODE + "\n", encoding="utf-8")
     shown = " ".join(label.replace("|", " ").split()) or name
     own = f"{shown} | {number} | {level_name(name)}"
     if trial and number < NEW_FIRST:                                   # {setting: value}: this map's reward and modifiers
