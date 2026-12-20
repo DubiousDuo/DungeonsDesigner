@@ -11,7 +11,7 @@ import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-SHIPPED = ("Editor/", "README.md", "LICENSE")          # everything else stays home
+SHIPPED = ("Editor/", "Native/RewardFix/", "README.md", "LICENSE")          # everything else stays home
 GAME_TYPES = {".pak", ".uasset", ".uexp", ".ubulk", ".umap"}
 KEY_LIKE = re.compile(rb"(?<![0-9A-Fa-f])[0-9A-Fa-f]{64}(?![0-9A-Fa-f])")
 
