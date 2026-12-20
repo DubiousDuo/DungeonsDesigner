@@ -4,6 +4,7 @@
 
 Only files git knows, and only those listed below, go in. Commit first, so the zip matches a commit.
 """
+import hashlib
 import re
 import subprocess
 import sys
@@ -14,6 +15,12 @@ HERE = Path(__file__).resolve().parent
 SHIPPED = ("Editor/", "Native/RewardFix/", "README.md", "LICENSE")          # everything else stays home
 GAME_TYPES = {".pak", ".uasset", ".uexp", ".ubulk", ".umap"}
 KEY_LIKE = re.compile(rb"(?<![0-9A-Fa-f])[0-9A-Fa-f]{64}(?![0-9A-Fa-f])")
+
+
+def published_hashes():
+    """The SHA-256 of each .dll the download ships. A README may print it, so a 64-digit number that is one of these
+    is not taken for a key."""
+    return {hashlib.sha256(p.read_bytes()).hexdigest().encode() for p in (HERE / "Editor").rglob("*.dll")}
 
 
 def git(*args):
@@ -29,7 +36,8 @@ def main():
     names = [n for n in git("ls-files", "-z").split("\0") if n and n.startswith(SHIPPED)]
     for name in names:
         path = HERE / name
-        if path.suffix.lower() in GAME_TYPES or path.name == "settings.json" or KEY_LIKE.search(path.read_bytes()):
+        if path.suffix.lower() in GAME_TYPES or path.name == "settings.json" or any(
+                found.lower() not in published_hashes() for found in KEY_LIKE.findall(path.read_bytes())):
             sys.exit(f"Not packaged: {name} looks like a game file or holds a key.")
     out = HERE / "Builds" / f"DungeonsDesigner-{version}.zip"
     out.parent.mkdir(exist_ok=True)
