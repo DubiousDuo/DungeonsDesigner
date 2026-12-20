@@ -80,7 +80,12 @@ def place(tile, regions):
             areas.append(_area("trigger", kind, kind, region))
         elif kind == "chest":                   # the spot that starts the fight, and the spot the chest appears on
             areas.append(_area("trigger", f"{name}_trigger", "", region))
-            areas.append(_area("loot", f"{name}_reward", "", region))
+            # the game's own chest spots are small "trigger" regions (almost all 1 to 3 blocks wide and 1 high), not
+            # the whole box and not the "loot" kind: the chest goes in the middle of the box, on its floor
+            (x, y, z), (sx, _, sz) = region["pos"], region["size"]
+            small = [min(2, sx), 1, min(2, sz)]
+            areas.append(_area("trigger", f"{name}_reward", "",
+                               {"pos": [x + (sx - small[0]) // 2, y, z + (sz - small[2]) // 2], "size": small}))
             # the fight's mobs come out of spawn spots tagged "arena" (the game's are 2 by 1 by 2); without any the
             # fight has nobody to fight and never ends
             for spot in edits.markers(_area("spawn", "", "arena", region), 4):
