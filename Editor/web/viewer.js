@@ -2041,6 +2041,7 @@ function draw(now = performance.now()) {
   gl.useProgram(lineShader);
   gl.uniformMatrix4fv(gl.getUniformLocation(lineShader, 'matrix'), false, m);
   const named = [];
+  if (typeof updateHandles === 'function') updateHandles();        // regions.js: the resize boxes keep their size on screen
   for (const b of building ? [] : boxes) {
     const shown = $(b.kind === 'door' ? 'showDoors' : 'showRegions').checked;
     if (shown) {
