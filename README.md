@@ -37,7 +37,7 @@ start in the middle. Build on it, then press **Build mod** in Prefab mode. Your 
 that on the mission map to play it, and press **Take mod out of game** to get the real one back. Until you give it an end point (see below), leave through the menu. Your maps are kept in `Projects\Maps`.
 
 **Make Region** (or **V**) puts a region where you are looking, on your own maps only. Set its size and pick a type:
-mobs standing there, a fight to clear, an end point, player start, checkpoint, death zone or a chance chest. Then
+mobs standing there, a fight to clear, an end point, player start, checkpoint, death zone or a reward chest (two zombies come when you step there; beat them and a wooden chest appears; not yet tried in the game). Then
 **Build mod**. Standing mobs and the end point work in the game; fights are not yet tried. The objective text is borrowed
 from Creeper Woods. Finishing your map pays out Creeper Woods' end chest (the game is expected to count it as completing
 Creeper Woods on that difficulty).

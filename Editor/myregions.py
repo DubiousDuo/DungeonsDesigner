@@ -11,6 +11,7 @@ import edits
 KINDS = ("", "mobs", "fight", "finish", "start", "checkpoint", "death", "chest")     # "": not chosen yet
 WITH_MOBS = ("mobs", "fight")
 # the game's own words for an objective; new ones would need its text files changed
+CHEST_OBJECT = "Decor/Prefabs/RewardChest/BP_WoodenChest_Reward"
 TITLE, FIGHT_TEXT, FINISH_TEXT = "name_the_escape", "description_survice", "description_find_the_exit"
 
 
@@ -77,8 +78,9 @@ def place(tile, regions):
             areas.append(_area("trigger", "playerstart", "playerstart", region))
         elif kind in ("checkpoint", "death"):
             areas.append(_area("trigger", kind, kind, region))
-        elif kind == "chest":
-            areas.append(_area("loot", "", "", region))
+        elif kind == "chest":                   # the spot that starts the fight, and the spot the chest appears on
+            areas.append(_area("trigger", f"{name}_trigger", "", region))
+            areas.append(_area("loot", f"{name}_reward", "", region))
     return {**tile, "regions": areas}
 
 
@@ -87,7 +89,7 @@ def level(document, regions):
     out = copy.deepcopy(document)
     out.setdefault("loctable-id", "creeperwoods")    # where the objective text above is looked up
     groups = out.setdefault("mob-groups", [])
-    standing, fights, finishes = [], [], []
+    standing, fights, finishes, chests = [], [], [], []
     for region, name in _named(regions):
         if region["kind"] == "mobs":
             for mob in region["mobs"]:
@@ -103,10 +105,22 @@ def level(document, regions):
                            "killgroup": {"mobs": [sum(m["count"] for m in region["mobs"]), group],
                                          "reward": [1, "emerald"], "spawn-regions": [f"*.*.{name}"],
                                          "marker-region": f"*.*.{name}"}})
+        elif region["kind"] == "chest":
+            # how the game's own levels give a chest: a small fight that starts when a player steps on the trigger,
+            # then a reward chest on the loot spot (compare Creeper Woods' enderman_arena)
+            if "devkit-zombie" not in [g.get("id") for g in groups]:
+                groups.append({"id": "devkit-zombie", "types": [{"type": "zombie"}]})
+            chests.append({"id": name, "trigger": f"*.*.{name}_trigger",
+                           "reward": {"region": f"*.*.{name}_reward", "object": CHEST_OBJECT},
+                           "arena": {"stretch": "*", "interval": 1, "rest-interval": 0, "start-time": 1,
+                                     "prespawn-mob": "", "waves": [[2, "devkit-zombie"]],
+                                     "gate": {"start-unlocked": True}}})
         elif region["kind"] == "finish":
             finishes.append({"id": name, "name": TITLE, "description": FINISH_TEXT, "displayMode": "MainObjective",
                              "gauntlet": {"end-region": f"*.*.{name}", "marker-region": f"*.*.{name}"}})
     if standing:
         out["default-mobs"] = {"only": standing, "density": 1}
     out["objectives"] = out.get("objectives", []) + fights + finishes
+    if chests:
+        out["challenges"] = out.get("challenges", []) + chests
     return out

@@ -8,7 +8,7 @@ const REGION_KINDS = [
   ['start', 'Player start', 'Where you appear. It replaces the one the map came with.', [0.35, 0.7, 1]],
   ['checkpoint', 'Checkpoint', 'Where you come back after falling or dying.', [0.7, 0.5, 1]],
   ['death', 'Death zone', 'Walking in here counts as falling out of the map.', [0.8, 0.1, 0.1]],
-  ['chest', 'Loot spot (random)', 'The game decides what appears: often pots or emeralds. A chest is not certain.', [1, 0.9, 0.2]],
+  ['chest', 'Reward chest (after a fight)', 'Step here: two zombies appear. Beat them and a wooden chest appears here. Not yet tried in the game.', [1, 0.9, 0.2]],
 ];
 let myRegions = [], regionsFor = null, chosenRegion = -1, mobNames = [], regionSaves = Promise.resolve(), regionEdit = 0;
 
