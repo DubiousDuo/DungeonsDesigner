@@ -136,4 +136,13 @@ def level(document, regions):
     out["objectives"] = out.get("objectives", []) + fights + finishes
     if chests:
         out["challenges"] = out.get("challenges", []) + chests
+        # a challenge only runs in a tile whose entry in the level lists it (compare "cw_es_cave_entrance" in Creeper
+        # Woods: "challenges": ["enderman_arena"]); the made map's tile has no entry until it is given one
+        tiles = out.setdefault("tiles", [])
+        for tile_id in [t for stretch in out.get("stretches", []) for t in stretch.get("tiles", [])]:
+            entry = next((t for t in tiles if t.get("id") == tile_id), None)
+            if entry is None:
+                entry = {"id": tile_id}
+                tiles.append(entry)
+            entry["challenges"] = list(entry.get("challenges", [])) + [c["id"] for c in chests]
     return out
