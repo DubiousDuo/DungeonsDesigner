@@ -1,0 +1,325 @@
+ready
+number | name | trial | xp | secret | theme | chance types | rarity chances | tag chances
+asking 1
+1 | Squid Coast | false | true | false | 1 | 2 | 0 | 0
+asking 2
+2 | Creeper Woods | false | true | false | 1 | 2 | 0 | 0
+asking 3
+3 | Pumpkin Pastures | false | true | false | 1 | 2 | 0 | 0
+asking 4
+4 | Soggy Swamp | false | true | false | 1 | 2 | 0 | 0
+asking 5
+5 | Redstone Mines | false | true | false | 1 | 2 | 0 | 0
+asking 6
+6 | Fiery Forge | false | true | false | 1 | 2 | 0 | 0
+asking 7
+7 | Desert Temple | false | true | false | 1 | 2 | 0 | 0
+asking 8
+8 | Slimy Sewers | false | true | false | 1 | 2 | 0 | 0
+asking 9
+9 | Highblock Halls | false | true | false | 1 | 2 | 0 | 0
+asking 10
+10 | Obsidian Pinnacle | false | true | false | 1 | 2 | 0 | 0
+asking 11
+11 | Cacti Canyon | false | true | false | 1 | 2 | 0 | 0
+asking 12
+12 | Creeper Woods | true | true | false | 3 | 2 | 0 | 0
+asking 13
+13 | Creeper Woods | true | true | false | 4 | 2 | 0 | 0
+asking 14
+14 | Creeper Woods | true | true | false | 5 | 2 | 0 | 0
+asking 15
+15 | Pumpkin Pastures | true | true | false | 3 | 2 | 0 | 0
+asking 16
+16 | Pumpkin Pastures | true | true | false | 4 | 2 | 0 | 0
+asking 17
+17 | Pumpkin Pastures | true | true | false | 5 | 2 | 0 | 0
+asking 18
+18 | Soggy Swamp | true | true | false | 3 | 2 | 0 | 0
+asking 19
+19 | Soggy Swamp | true | true | false | 4 | 2 | 0 | 0
+asking 20
+20 | Soggy Swamp | true | true | false | 5 | 2 | 0 | 0
+asking 21
+21 | Redstone Mines | true | true | false | 3 | 2 | 0 | 0
+asking 22
+22 | Redstone Mines | true | true | false | 4 | 2 | 0 | 0
+asking 23
+23 | Redstone Mines | true | true | false | 5 | 2 | 0 | 0
+asking 24
+24 | Fiery Forge | true | true | false | 3 | 2 | 0 | 0
+asking 25
+25 | Fiery Forge | true | true | false | 4 | 2 | 0 | 0
+asking 26
+26 | Fiery Forge | true | true | false | 5 | 2 | 0 | 0
+asking 27
+27 | Desert Temple | true | true | false | 3 | 2 | 0 | 2
+asking 28
+28 | Desert Temple | true | true | false | 4 | 2 | 0 | 0
+asking 29
+29 | Desert Temple | true | true | false | 5 | 2 | 0 | 0
+asking 30
+30 | Slimy Sewers | true | true | false | 3 | 2 | 0 | 0
+asking 31
+31 | Slimy Sewers | true | true | false | 4 | 2 | 0 | 0
+asking 32
+32 | Slimy Sewers | true | true | false | 5 | 2 | 0 | 0
+asking 33
+33 | Highblock Halls | true | true | false | 3 | 2 | 0 | 0
+asking 34
+34 | Highblock Halls | true | true | false | 4 | 2 | 0 | 0
+asking 35
+35 | Highblock Halls | true | true | false | 5 | 2 | 0 | 0
+asking 36
+36 | Obsidian Pinnacle | true | true | false | 3 | 2 | 0 | 0
+asking 37
+37 | Obsidian Pinnacle | true | true | false | 4 | 2 | 0 | 0
+asking 38
+38 | Obsidian Pinnacle | true | true | false | 5 | 2 | 0 | 0
+asking 39
+39 | Cacti Canyon | true | true | false | 3 | 2 | 0 | 0
+asking 40
+40 | Cacti Canyon | true | true | false | 4 | 2 | 0 | 0
+asking 41
+41 | Cacti Canyon | true | true | false | 5 | 2 | 0 | 0
+asking 42
+42 | Creepy Crypt | false | true | true | 2 | 2 | 0 | 0
+asking 43
+43 | Soggy Cave | false | true | true | 2 | 2 | 0 | 0
+asking 44
+44 | Underhalls | false | true | true | 2 | 2 | 0 | 0
+asking 45
+45 | Arch Haven | false | true | true | 2 | 2 | 0 | 0
+asking 46
+46 | Lower Temple | false | true | true | 2 | 2 | 0 | 0
+asking 47
+47 | ??? | false | true | true | 2 | 2 | 0 | 0
+asking 48
+48 | Woodland Mansion | false | true | false | 1 | 2 | 0 | 0
+asking 49
+49 | Spider Cave | false | true | false | 1 | 2 | 0 | 0
+asking 50
+50 | Dingy Jungle | false | true | false | 1 | 2 | 0 | 0
+asking 51
+51 | Overgrown Temple | false | true | false | 1 | 2 | 0 | 0
+asking 52
+52 | Panda Plateau | false | true | true | 2 | 2 | 0 | 0
+asking 53
+53 | Frosted Fjord | false | true | false | 1 | 2 | 0 | 0
+asking 54
+54 | Lone Fortress | false | true | false | 1 | 2 | 0 | 0
+asking 55
+55 | Lost Settlement | false | true | true | 2 | 2 | 0 | 0
+asking 56
+56 | Creepy Crypt | true | true | true | 3 | 2 | 0 | 0
+asking 57
+57 | Creepy Crypt | true | true | true | 4 | 2 | 0 | 0
+asking 58
+58 | Creepy Crypt | true | true | true | 5 | 2 | 0 | 0
+asking 59
+59 | Soggy Cave | true | true | true | 3 | 2 | 0 | 1
+asking 60
+60 | Soggy Cave | true | true | true | 4 | 2 | 0 | 0
+asking 61
+61 | Soggy Cave | true | true | true | 5 | 2 | 0 | 0
+asking 62
+62 | Underhalls | true | true | true | 3 | 2 | 0 | 0
+asking 63
+63 | Underhalls | true | true | true | 4 | 2 | 0 | 0
+asking 64
+64 | Underhalls | true | true | true | 5 | 2 | 0 | 0
+asking 65
+65 | Arch Haven | true | true | true | 3 | 2 | 0 | 0
+asking 66
+66 | Arch Haven | true | true | true | 4 | 2 | 0 | 0
+asking 67
+67 | Arch Haven | true | true | true | 5 | 2 | 0 | 0
+asking 68
+68 | Lower Temple | true | true | true | 3 | 2 | 0 | 0
+asking 69
+69 | Lower Temple | true | true | true | 4 | 2 | 0 | 0
+asking 70
+70 | Lower Temple | true | true | true | 5 | 2 | 0 | 0
+asking 71
+71 | ??? | true | true | true | 3 | 2 | 0 | 0
+asking 72
+72 | ??? | true | true | true | 4 | 2 | 0 | 0
+asking 73
+73 | ??? | true | true | true | 5 | 2 | 0 | 0
+asking 74
+74 | Dingy Jungle | true | true | false | 3 | 2 | 0 | 0
+asking 75
+75 | Dingy Jungle | true | true | false | 4 | 2 | 0 | 0
+asking 76
+76 | Dingy Jungle | true | true | false | 5 | 2 | 0 | 0
+asking 77
+77 | Overgrown Temple | true | true | false | 3 | 2 | 0 | 2
+asking 78
+78 | Overgrown Temple | true | true | false | 4 | 2 | 0 | 0
+asking 79
+79 | Overgrown Temple | true | true | false | 5 | 2 | 0 | 0
+asking 80
+80 | Panda Plateau | true | true | true | 3 | 2 | 0 | 0
+asking 81
+81 | Panda Plateau | true | true | true | 4 | 2 | 0 | 0
+asking 82
+82 | Panda Plateau | true | true | true | 5 | 2 | 0 | 0
+asking 83
+83 | Frosted Fjord | true | true | false | 3 | 2 | 0 | 0
+asking 84
+84 | Frosted Fjord | true | true | false | 4 | 2 | 0 | 0
+asking 85
+85 | Frosted Fjord | true | true | false | 5 | 2 | 0 | 0
+asking 86
+86 | Lone Fortress | true | true | false | 3 | 2 | 0 | 2
+asking 87
+87 | Lone Fortress | true | true | false | 4 | 2 | 0 | 0
+asking 88
+88 | Lone Fortress | true | true | false | 5 | 2 | 0 | 0
+asking 89
+89 | Lost Settlement | true | true | true | 3 | 2 | 0 | 0
+asking 90
+90 | Lost Settlement | true | true | true | 4 | 2 | 0 | 0
+asking 91
+91 | Lost Settlement | true | true | true | 5 | 2 | 0 | 0
+asking 92
+92 | Crimson Forest | false | true | true | 2 | 2 | 0 | 0
+asking 93
+93 | Basalt Deltas | false | true | false | 1 | 2 | 0 | 0
+asking 94
+94 | Warped Forest | false | true | false | 1 | 2 | 0 | 0
+asking 95
+95 | Soul Sand Valley | false | true | true | 2 | 2 | 0 | 0
+asking 96
+96 | Nether Wastes | false | true | false | 1 | 2 | 0 | 0
+asking 97
+97 | Nether Fortress | false | true | true | 2 | 2 | 0 | 0
+asking 98
+98 | Ancient Hunt | false | true | false | 10 | 1 | 0 | 0
+asking 99
+99 | Crimson Forest | true | true | true | 3 | 2 | 0 | 2
+asking 100
+100 | Crimson Forest | true | true | true | 4 | 2 | 0 | 0
+asking 101
+101 | Crimson Forest | true | true | true | 5 | 2 | 0 | 0
+asking 102
+102 | Basalt Deltas | true | true | false | 3 | 2 | 0 | 0
+asking 103
+103 | Basalt Deltas | true | true | false | 4 | 2 | 0 | 0
+asking 104
+104 | Basalt Deltas | true | true | false | 5 | 2 | 0 | 0
+asking 105
+105 | Warped Forest | true | true | false | 3 | 2 | 0 | 0
+asking 106
+106 | Warped Forest | true | true | false | 4 | 2 | 0 | 0
+asking 107
+107 | Warped Forest | true | true | false | 5 | 2 | 0 | 0
+asking 108
+108 | Soul Sand Valley | true | true | true | 3 | 2 | 0 | 0
+asking 109
+109 | Soul Sand Valley | true | true | true | 4 | 2 | 0 | 0
+asking 110
+110 | Soul Sand Valley | true | true | true | 5 | 2 | 0 | 0
+asking 111
+111 | Nether Wastes | true | true | false | 3 | 2 | 0 | 0
+asking 112
+112 | Nether Wastes | true | true | false | 4 | 2 | 0 | 0
+asking 113
+113 | Nether Wastes | true | true | false | 5 | 2 | 0 | 0
+asking 114
+114 | Nether Fortress | true | true | true | 3 | 2 | 0 | 0
+asking 115
+115 | Nether Fortress | true | true | true | 4 | 2 | 0 | 0
+asking 116
+116 | Nether Fortress | true | true | true | 5 | 2 | 0 | 0
+asking 117
+117 | Windswept Peaks | false | true | false | 1 | 2 | 0 | 0
+asking 118
+118 | Gale Sanctum  | false | true | false | 1 | 2 | 0 | 0
+asking 119
+119 | Colossal Rampart  | false | true | true | 2 | 2 | 0 | 0
+asking 120
+120 | Gauntlet of Gales | false | true | false | 1 | 2 | 0 | 0
+asking 121
+121 | Windswept Peaks | true | true | false | 3 | 2 | 0 | 0
+asking 122
+122 | Windswept Peaks | true | true | false | 4 | 2 | 0 | 0
+asking 123
+123 | Windswept Peaks | true | true | false | 5 | 2 | 0 | 0
+asking 124
+124 | Gale Sanctum  | true | true | false | 3 | 2 | 0 | 0
+asking 125
+125 | Gale Sanctum  | true | true | false | 4 | 2 | 0 | 0
+asking 126
+126 | Gale Sanctum  | true | true | false | 5 | 2 | 0 | 0
+asking 127
+127 | Colossal Rampart  | true | true | true | 3 | 2 | 0 | 2
+asking 128
+128 | Colossal Rampart  | true | true | true | 4 | 2 | 0 | 0
+asking 129
+129 | Colossal Rampart  | true | true | true | 5 | 2 | 0 | 0
+asking 130
+130 | Gauntlet of Gales | true | true | false | 3 | 2 | 0 | 0
+asking 131
+131 | Gauntlet of Gales | true | true | false | 4 | 2 | 0 | 0
+asking 132
+132 | Gauntlet of Gales | true | true | false | 5 | 2 | 0 | 0
+asking 133
+133 | Coral Rise | false | true | false | 1 | 2 | 0 | 0
+asking 134
+134 | Abyssal Monument | false | true | false | 1 | 2 | 0 | 0
+asking 135
+135 | Radiant Ravine | false | true | true | 2 | 2 | 0 | 0
+asking 136
+136 | Coral Rise | true | true | false | 3 | 2 | 0 | 1
+asking 137
+137 | Coral Rise | true | true | false | 4 | 2 | 0 | 0
+asking 138
+138 | Coral Rise | true | true | false | 5 | 2 | 0 | 0
+asking 139
+139 | Abyssal Monument | true | true | false | 3 | 2 | 0 | 0
+asking 140
+140 | Abyssal Monument | true | true | false | 4 | 2 | 0 | 0
+asking 141
+141 | Abyssal Monument | true | true | false | 5 | 2 | 0 | 0
+asking 142
+142 | Radiant Ravine | true | true | true | 3 | 2 | 0 | 0
+asking 143
+143 | Radiant Ravine | true | true | true | 4 | 2 | 0 | 0
+asking 144
+144 | Radiant Ravine | true | true | true | 5 | 2 | 0 | 0
+asking 145
+145 | End Wilds | false | true | false | 1 | 2 | 0 | 0
+asking 146
+146 | Broken Citadel | false | true | false | 1 | 2 | 0 | 0
+asking 147
+147 | The Stronghold | false | true | false | 1 | 2 | 0 | 0
+asking 148
+148 | End Wilds | true | true | false | 3 | 2 | 0 | 0
+asking 149
+149 | End Wilds | true | true | false | 4 | 2 | 0 | 0
+asking 150
+150 | End Wilds | true | true | false | 5 | 2 | 0 | 0
+asking 151
+151 | Broken Citadel | true | true | false | 3 | 2 | 0 | 2
+asking 152
+152 | Broken Citadel | true | true | false | 4 | 2 | 0 | 0
+asking 153
+153 | Broken Citadel | true | true | false | 5 | 2 | 0 | 0
+asking 154
+154 | Tower | false | false | false | 13 | 2 | 0 | 0
+asking 155
+155 | Treetop Tangle | false | true | false | 1 | 2 | 0 | 0
+asking 156
+156 | Adventure Hub | false | true | false | 14 | 2 | 0 | 0
+asking 157
+157 | Random Mission | false | true | false | 1 | 2 | 0 | 0
+asking 158
+158 |  | false | true | false | 1 | 2 | 0 | 0
+asking 159
+159 |  | false | true | false | 1 | 2 | 0 | 0
+survey done
+picked mission 2
+starting mission 14 instead
+loading: file 'creeperwoods', mission 14
+finished: mission 14, awards 1

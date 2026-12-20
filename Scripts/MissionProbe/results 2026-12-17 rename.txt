@@ -1,0 +1,6 @@
+ready
+picked mission 2
+mission 2 is now 'ELevelNames::designer_realm'
+loading: file 'designer_realm', mission 2
+mission 2 is now 'ELevelNames::creeperwoods'
+finished: mission 2
