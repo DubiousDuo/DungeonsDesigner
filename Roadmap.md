@@ -18,9 +18,10 @@ Written 2026-12-16. "Unknown" means it has to be tried before it can be promised
 | Whole-map view, stitching | A mission's way through, tiles turned to join; click any tile to edit it there. No tiles overlap; 1 of 54 missions stops early (fieryforge) |
 | Installing on another PC | Nothing yet |
 
-## 1. Release 1.0
+## 1. Release 0.1
 
-See `1.0 Checklist.md`. It comes first: it gets the kit into other hands.
+See `0.1 Checklist.md`. It comes first: it gets the kit into other hands. (It was called 1.0 until 2026-12-18;
+**1.0 is now the full release**: everything below this section.)
 
 ## 2. Whole map
 
@@ -96,7 +97,7 @@ Needs 2C, plus a way to add a mission to the game's map screen (unknown).
 
 ## Suggested order
 
-1. Finish 1.0.
+1. Finish 0.1.
 2. The remaining unknowns, as small tests: what makes a layout crash, and a script reacting to a map marker (3D).
 3. Whole-map canvas (2A, 2B).
 4. Script files and log (3A, 3B), then completion (4A to 4C).
