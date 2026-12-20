@@ -1737,7 +1737,7 @@ function animateModels(seconds) {
     const motion = mesh.mover.model.motion, { frames, length } = tile.animations[motion.animation];
     let frame = 0;
     if (motion.once) {
-      const goal = $('openDoors').classList.contains('on') ? 1 : 0, mover = mesh.mover;
+      const goal = doorsPlayed === tile ? 1 : 0, mover = mesh.mover;
       if (mover.progress === goal) frame = goal * (frames - 1);
       else {
         mover.progress = Math.max(0, Math.min(1, mover.progress + (goal ? 1 : -1) * seconds / length));
@@ -2106,7 +2106,7 @@ function ridersOf(key) {
 // regions marking exactly the same spot move as one, such as where you spawn and its checkpoint
 function together(key) {
   const thing = tile.movable[key];
-  if (thing.kind !== 'region') return [key];
+  if (thing.kind !== 'region' || ownMap()) return [key];
   const same = other => other.kind === 'region' && other.size.join() === thing.size.join();
   return Object.keys(tile.movable).filter(k => same(tile.movable[k]) && placeOf(k).join() === placeOf(key).join());
 }
@@ -2659,7 +2659,7 @@ $('build').onclick = async () => {
     const reply = await request('/api/build', { own });
     if (reply.problem) note(`Not built: ${reply.problem}.`, true);
     else if (reply.installed && own) note('Your map is in the game. Restart the game, then pick Creeper Woods on the '
-      + 'mission map to play it. "Take mod out of game" gives the real one back.'
+      + 'mission map to play it. "Uninstall mod" gives the real one back.'
       + (reply.dll ? ' It also put a small reward helper (RewardFix, a .dll) in the game\'s UE4SS Mods folder, so your map can pay a reward; '
         + 'it is taken out with the mod.' : '') + (reply.notes || []).map(n => ' ' + n).join(''));
     else if (reply.installed) note(`In the game folder: ${reply.installed}. Start the game (restart it if it was open).`);
@@ -2697,7 +2697,7 @@ $('buildOwn').onclick = async () => {
     if (reply.problem) return note(`Not built: ${reply.problem}.`, true);
     const shared = (reply.shared ? ' Moved props and objects live in files the real map shares, so they show there too.' : '');
     note(`Your map is in the game. Restart the game, then pick ${reply.mission} on the mission map to play it. `
-      + `"Take mod out of game" gives the real one back.${shared}`
+      + `"Uninstall mod" gives the real one back.${shared}`
       + (reply.dll ? ' It also put a small reward helper (RewardFix, a .dll) in the game\'s UE4SS Mods folder, so your map can pay a reward; it is taken out with the mod.' : '')
       + (reply.notes || []).map(n => ' ' + n).join(''));
   } catch (error) { note(error.message, true); }
@@ -2813,7 +2813,7 @@ const ACTIONS = {
                  ['deselect', 'Select: clear selection', 'KeyC'], ['taller', 'Select: raise the top', 'PageUp'],
                  ['shorter', 'Select: lower the top', 'PageDown'], ['copy', 'Copy selection', 'Ctrl+KeyC'],
                  ['cut', 'Cut selection', 'Ctrl+KeyX'], ['paste', 'Paste', 'Ctrl+KeyV'],
-                 ['clear', 'Delete selection', 'Delete'], ['savePrefab', 'Save selection as a Block Group', 'Ctrl+KeyS']],
+                 ['clear', 'Delete selection', 'Delete'], ['savePrefab', 'Save selection as a Block Group', 'Ctrl+Shift+KeyS']],
   'Prefab mode': [['turn', 'Turn a piece', 'KeyR'], ['letGo', 'Let go', 'Escape'], ['nudgeUp', 'Nudge up the screen', 'ArrowUp'],
             ['nudgeDown', 'Nudge down the screen', 'ArrowDown'], ['nudgeLeft', 'Nudge left', 'ArrowLeft'],
             ['nudgeRight', 'Nudge right', 'ArrowRight'], ['raise', 'Raise', 'PageUp'], ['lower', 'Lower', 'PageDown'],
@@ -2826,6 +2826,7 @@ try {
   // F was the sprint key before Ctrl could be; keys saved back then still say so
   if (saved.sprint === 'KeyF' && !localStorage.getItem('ctrlSprint')) delete saved.sprint;
   localStorage.setItem('ctrlSprint', 'yes');
+  if (saved.savePrefab === 'Ctrl+KeyS') delete saved.savePrefab;       // Ctrl+S is "back" while Ctrl sprints
   for (const id in binds) if (typeof saved[id] === 'string') binds[id] = saved[id];
 } catch { /* nothing usable was saved */ }
 
@@ -3121,11 +3122,30 @@ for (const name of ['blender', 'game']) $(`mode-${name}`).onclick = () => setMod
 $('top').onclick = () => { Object.assign(camera, { yaw: 0, pitch: 1.5607 }); dirty = true; };
 $('showMobs').onchange = () => { if (tile) buildModels(); };
 for (const id of ['showRegions', 'showDoors', 'showLabels', 'showEffects', 'animate', 'lit', 'postEffects']) $(id).onchange = () => { dirty = true; };
-$('openDoors').onclick = () => {                  // pressed: they play open; pressed again: they close
-  $('openDoors').setAttribute('aria-pressed', $('openDoors').classList.toggle('on'));
+let doorsPlayed = null;                          // the tile whose doors and chests have been told to open
+$('openDoors').onclick = () => {                  // each click plays them open once from shut
+  doorsPlayed = tile;
+  for (const mesh of modelMeshes) if (mesh.mover) mesh.mover.progress = 0;
   $('openDoors').blur();                           // so the space bar can't press it again by accident
   dirty = true;
 };
+// The list of maps can be hidden to give the view the whole window (L, or the button).
+function setListShown(on) {
+  document.body.classList.toggle('nolist', !on);
+  $('listToggle').textContent = on ? '◀ Maps' : '▶ Maps';
+  try { localStorage.setItem('hideList', on ? '' : 'yes'); } catch { /* not kept */ }
+  dirty = true;
+}
+$('listToggle').onclick = () => { setListShown(document.body.classList.contains('nolist')); $('listToggle').blur(); };
+try { if (localStorage.getItem('hideList')) setListShown(false); } catch { /* shown */ }
+addEventListener('keydown', e => {
+  if (e.code !== 'KeyL' || e.ctrlKey || e.metaKey || e.altKey || e.repeat || building || flying
+      || e.target.matches('input, select, textarea') || document.querySelector('dialog[open]')) return;
+  setListShown(document.body.classList.contains('nolist'));
+});
+// In the window of its own, full screen is the window's job: the setting is only for a browser tab.
+const hideFullRow = () => { $('fullRow').hidden = true; };
+if (window.pywebview) hideFullRow(); else addEventListener('pywebviewready', hideFullRow);
 // The settings menu. What is ticked in it, and the two lighting boxes beside it, is kept for next time.
 const KEPT_TICKS = ['showModels', 'showRegions', 'showMobs', 'showDoors', 'showLabels', 'showEffects', 'animate',
                     'postEffects', 'lit', 'night'];

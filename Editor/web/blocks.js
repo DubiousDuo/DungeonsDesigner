@@ -145,7 +145,7 @@ addEventListener('beforeunload', e => {
   if (building && (held.has('ControlLeft') || held.has('ControlRight'))) { e.preventDefault(); e.returnValue = ''; }
 });
 function fillScreen() {
-  if (!prefs.full || !navigator.keyboard?.lock) return;
+  if (!prefs.full || window.pywebview || !navigator.keyboard?.lock) return;
   const keepEsc = () => navigator.keyboard.lock(KEPT_KEYS).catch(() => {});       // so Ctrl+W doesn't close the tab
   if (document.fullscreenElement) keepEsc();
   else document.documentElement.requestFullscreen?.().then(keepEsc).catch(() => {});

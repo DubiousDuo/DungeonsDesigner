@@ -36,11 +36,13 @@ don't carry over to the window.
 ## A new map from nothing
 Press **+ Create empty map…** above the list and name it. You get a flat floor with a wall round it, one door in the
 wall and the player's start in the middle. Build on it, then press **Build mod** in Prefab mode. Your map takes Creeper
-Woods' place: pick that on the mission map to play it, and press **Take mod out of game** to get the real one back.
+Woods' place: pick that on the mission map to play it, and press **Uninstall mod** to get the real one back.
 Your maps are kept in `Projects\Maps`.
 
 **Make Region** (or **V**) puts a region where you are looking, on your own maps only. Set its size and pick a type:
 mobs standing there, a fight to clear, an end point, player start, checkpoint or death zone. Then **Build mod**.
+Click a region to choose it, drag it to move it (hold Shift to move it up and down), and drag the yellow boxes on its
+corners, top and bottom to resize it. **Delete** or **Backspace** removes the chosen region.
 Without an **End point** region nothing ends the map: leave through the menu. Finishing a map pays out Creeper Woods'
 end chest (the game counts it as completing Creeper Woods).
 
@@ -61,7 +63,7 @@ three, and you start one from there.
   is `Native\RewardFix` and the README there has its SHA-256. It checks the game's code before it does anything and
   switches itself off if the game is not the version it knows. Like every UE4SS mod it can look like malware to a
   scanner, because it patches the running game in memory.
-- Restart the game after building. **Take mod out of game** (with the game closed) removes the map, the realm and
+- Restart the game after building. **Uninstall mod** (with the game closed) removes the map, the realm and
   RewardFix.
 - A custom map pays a **random reward** from the game's normal pools. You can't choose it yet.
 - Your map borrows Creeper Woods' look and sound. Its end has **no cinematic, subtitles or music**, and the loading
@@ -74,7 +76,7 @@ never overwrites yours).
 ## Build as its own map for a game mission
 The same button on a game mission's map packs your version of that mission under a file name of its own and leaves the
 real level file as it is. When you pick the mission, a small script has the game ask for your file instead. It needs
-UE4SS. **Take mod out of game** gives the real one back. Tile and mob changes go into your copy. Moved props and
+UE4SS. **Uninstall mod** gives the real one back. Tile and mob changes go into your copy. Moved props and
 objects are in files the real map shares.
 
 ## Whole map
@@ -88,7 +90,7 @@ keys. Left click breaks the block under the cursor, right click places one, E pi
 ## Undo
 - **Undo** / **Put back**: reverse changes in the editor.
 - **Put this location back as the game has it**: reset the open map.
-- **Take mod out of game**: the game is as before; your changes stay in the project. Close the game first.
+- **Uninstall mod**: the game is as before; your changes stay in the project. Close the game first.
 
 ## Know before you use it
 - Play **offline** with mods.

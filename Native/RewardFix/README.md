@@ -2,7 +2,7 @@
 
 A small native add-on (a `.dll` that UE4SS loads) that lets a map made with Dungeons Designer pay a normal
 end-of-level reward. It is only installed when you build a map with a number of its own, and it is taken out again
-by "Take mod out of game".
+by "Uninstall mod".
 
 ## What it does
 

@@ -89,6 +89,14 @@
   #tools button.on { background: #34508c; border-color: #5a7bc4; }
   #tools button.wide { display: block; width: 100%; margin: 4px 0; }
   #modes { margin-bottom: 6px; }
+  .pair { display: flex; justify-content: center; gap: 6px; margin: 4px 0; }
+  #modSection { margin: 6px 0; border: 1px solid #383b49; border-radius: 4px; padding: 4px 6px 2px; }
+  #modSection h4 { margin: 0 0 2px; font-size: 12px; font-weight: 600; color: #9a9eac; }
+  #listToggle { position: absolute; left: 8px; top: 8px; z-index: 5; padding: 3px 8px; background: #15161cdd; color: inherit;
+                border: 1px solid #2c2e39; border-radius: 6px; cursor: pointer; font: inherit; }
+  body.nolist { grid-template-columns: 1fr; }
+  body.nolist aside { display: none; }
+  body.building #listToggle { display: none; }
   #tools label[hidden] { display: none; }
   #toggleRow { margin: 0 0 6px; }
   #tools label { display: block; margin-top: 5px; }
@@ -193,6 +201,7 @@
 </dialog>
 <main>
   <canvas id="view"></canvas>
+  <button id="listToggle" title="Hide or show the list of maps (L)">◀ Maps</button>
   <div id="travel"></div>
   <div id="labels"></div>
   <div id="hud" hidden>
@@ -211,7 +220,7 @@
     <div id="blockName">&nbsp;</div>
     <h3>Block Groups</h3>
     <div id="myPrefabs"></div>
-    <p id="noPrefabs">None yet. Select some blocks and press Ctrl+S.</p>
+    <p id="noPrefabs">None yet. Select some blocks and press Ctrl+Shift+S.</p>
     <div id="invBar" class="bar"></div>
     <p>Click a block to put it in the chosen slot, or point at it and press 1 to 9. E closes.</p>
   </div>
@@ -221,8 +230,8 @@
     <label>Speed <b id="bSpeedValue"></b><input type="range" id="bSpeed" min="0" max="5" step="1"></label>
     <label>Reach <b id="bReachValue"></b><input type="range" id="bReach" min="5" max="64" step="1"></label>
     <label>Field of view <b id="bFovValue"></b><input type="range" id="bFov" min="50" max="100" step="1"></label>
-    <label>Mouse speed<input type="range" id="bSens" min="1" max="10" step="1"></label>
-    <label><input type="checkbox" data-pref="full"> Full screen (Esc closes menus, Ctrl+W can't close the tab)</label>
+    <label>Mouse sensitivity<input type="range" id="bSens" min="1" max="10" step="1"></label>
+    <label id="fullRow"><input type="checkbox" data-pref="full"> Full screen (Esc closes menus, Ctrl+W can't close the tab)</label>
     <label><input type="checkbox" data-pref="flyDrift"> Momentum when flying</label>
     <label><input type="checkbox" data-pref="walkDrift"> Momentum when walking</label>
     <label><input type="checkbox" data-pref="bob"> View bobbing</label>
@@ -235,15 +244,22 @@
     <button id="blocksReset">Undo all block changes</button>
     <button id="leave">Leave build mode</button>
     <p>Left click breaks, right click places, middle click takes the block. Wheel: hotbar. Ctrl + wheel: speed.</p>
-    <p>Select: Z and X set the corners, PgUp / PgDn the height, C clears. G fills, Del empties. Ctrl+C copy, Ctrl+X cut, Ctrl+V paste (R turns it). Ctrl+S saves it as a Block Group (in the inventory).</p>
+    <p>Select: Z and X set the corners, PgUp / PgDn the height, C clears. G fills, Del empties. Ctrl+C copy, Ctrl+X cut, Ctrl+V paste (R turns it). Ctrl+Shift+S saves it as a Block Group (in the inventory).</p>
   </div>
   <div id="info"></div>
   <div id="tools">
     <button id="openSettings" class="wide">Settings</button>
-    <button id="game" title="Walk about as the game shows it">In-game view</button> <button id="top">Top down</button>
+    <div class="pair"><button id="game" title="Walk about as the game shows it">In-game view</button><button id="top">Top down</button></div>
     <button id="editMode" class="wide" aria-pressed="false">Prefab mode</button>
     <button id="buildMode" class="wide">Build mode</button>
     <button id="resetPlace" class="wide" title="Put this location back as the game has it">Reset this location</button>
+    <div id="modSection">
+      <h4>Mod in the game</h4>
+      <button id="build" class="wide" title="Put your changes in the game as a mod. Close the game first.">Build mod</button>
+      <button id="buildOwn" class="wide" title="Your version of this mission's map, packed as a mission of its own. The real map's file is left as it is. Needs UE4SS.">Build as its own map</button>
+      <button id="unbuild" class="wide" title="Take the mod out of the game again. Your changes stay in the project. Close the game first.">Uninstall mod</button>
+      <div id="buildNote"></div>
+    </div>
     <div id="regionTool" hidden>
       <button id="openLook" class="wide" title="What this map is called in the game, its story, its objective words and its loading picture">Name, story and picture…</button>
       <button id="makeRegion" class="wide" title="A region where you are looking (V)">Make Region</button>
@@ -266,14 +282,10 @@
       <div id="pieceCount"></div>
       <div id="here"></div>
       <div id="pieceList"></div>
-      <button id="build" class="wide">Build mod</button>
-      <button id="buildOwn" class="wide" title="Your version of this mission's map, packed as a mission of its own. The real map's file is left as it is. Needs UE4SS.">Build as its own map</button>
-      <button id="unbuild" class="wide">Take mod out of game</button>
-      <div id="buildNote"></div>
     </div>
     <label><input type="checkbox" id="lit"> Game lighting</label>
     <label><input type="checkbox" id="night"> Night</label>
-    <button id="openDoors" class="wide" aria-pressed="false" title="Click again to close them">Trigger doors and chests</button>
+    <button id="openDoors" class="wide" title="Plays the opening of the doors and chests, once">Trigger doors and chests</button>
     <label>Cut away above height <b id="cutValue"></b><input type="range" id="cut" min="1" max="128" value="128"></label>
     <div id="prefabs" hidden>
       <label>Shops and prefabs <select id="stage"></select></label>
