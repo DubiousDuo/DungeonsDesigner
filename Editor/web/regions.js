@@ -36,7 +36,7 @@ function madeOutlines() {
   });
   if (myRegions[chosenRegion] && !building) {                  // little boxes to drag the chosen one bigger or smaller
     for (const [, centre] of handleSpots(myRegions[chosenRegion])) {
-      made.push(outline(centre.map(v => v - HANDLE / 2), [HANDLE, HANDLE, HANDLE], [1, 0.95, 0.25], 'handle', null));
+      made.push(solidBox(centre.map(v => v - SHOWN / 2), SHOWN, [1, 0.95, 0.25], 'handle'));
     }
   }
   return made;
@@ -44,7 +44,19 @@ function madeOutlines() {
 
 // ---- moving and resizing a region with the mouse ---------------------------
 // Four corners of the bottom, and the middle of the top and of the bottom, can be dragged.
-const HANDLE = 1;
+const HANDLE = 0.8, SHOWN = 0.25;                              // the grab area is bigger than the little box drawn
+// A filled box (for the resize handles), drawn like an outline but as triangles.
+function solidBox(low, side, tint, kind) {
+  const [x0, y0, z0] = low, [x1, y1, z1] = low.map(v => v + side);
+  const c = [[x0,y0,z0],[x1,y0,z0],[x1,y0,z1],[x0,y0,z1],[x0,y1,z0],[x1,y1,z0],[x1,y1,z1],[x0,y1,z1]];
+  const faces = [0,2,1,0,3,2, 4,5,6,4,6,7, 0,1,5,0,5,4, 1,2,6,1,6,5, 2,3,7,2,7,6, 3,0,4,3,4,7];
+  const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+  const buffer = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(faces.flatMap(i => c[i])), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+  gl.bindVertexArray(null);
+  return { vao, buffer, count: faces.length, mode: gl.TRIANGLES, tint, kind, label: null, anchor: low };
+}
 function handleSpots(region) {
   const [x, y, z] = region.pos, [w, h, d] = region.size;
   return [['x0z0', [x, y, z]], ['x1z0', [x + w, y, z]], ['x0z1', [x, y, z + d]], ['x1z1', [x + w, y, z + d]],

@@ -2046,7 +2046,7 @@ function draw(now = performance.now()) {
     if (shown) {
       gl.uniform3fv(gl.getUniformLocation(lineShader, 'tint'), b.tint);
       gl.bindVertexArray(b.vao);
-      gl.drawArrays(gl.LINES, 0, b.count);
+      gl.drawArrays(b.mode ?? gl.LINES, 0, b.count);
     }
     if (!b.span) continue;
     const [x, y, z] = b.anchor;
