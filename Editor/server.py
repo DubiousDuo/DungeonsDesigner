@@ -960,6 +960,7 @@ class Game:
             built = self.builds / name
             edits.write_pak(built, files)
             installed = None
+            dll = False
             if self.mods:
                 try:
                     self.mods.mkdir(exist_ok=True)
@@ -973,7 +974,7 @@ class Game:
                         ownmap.install_script(folder, number, own, maplook.trial_lines(
                             load_json(self.maps_dir / own / "map.json").get("trial")) if own in self.mine else None)
                         label = (load_json(self.maps_dir / own / "map.json").get("name") if own in self.mine else "")
-                        ownmap.install_realms(folder.parent, label or own.replace("_", " ").title(), number, own,
+                        dll = ownmap.install_realms(folder.parent, label or own.replace("_", " ").title(), number, own,
                                               maplook.trial_lines(load_json(self.maps_dir / own / "map.json").get("trial"))
                                               if own in self.mine else None,
                                               words=load_json(self.maps_dir / own / "map.json") if own in self.mine else None)
@@ -985,7 +986,7 @@ class Game:
                     return {"problem": "the game is using the old mod file: close the game and build again"}
         shared = sum(not f.startswith(ownmap.LOVIKA) and f not in looks for f in files) if own else 0
         return {"built": str(built), "installed": installed, "moves": count, "files": sorted(files),
-                "mission": door, "shared": shared, "text_from": text_from}
+                "mission": door, "shared": shared, "text_from": text_from, "dll": dll}
 
     def build_in_place(self, group):
         """Build a map of the user's own where Creeper Woods is. Unlike build_own it needs no UE4SS."""

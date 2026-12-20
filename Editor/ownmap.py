@@ -113,6 +113,45 @@ def _realm_lines(folder, level):
                                  not line.rsplit("|", 1)[-1].strip().startswith(own))]
 
 
+REWARD_NAME = "RewardFix"
+REWARD_DLL = Path(__file__).resolve().parent / "gamemod" / REWARD_NAME / "main.dll"
+
+
+def install_rewardfix(mods):
+    """The small dll that lets a map of our own pay a normal end-of-level reward (source: Native\\RewardFix). Without it a
+    map with a number of its own finishes with no reward. It patches nothing on disk; it is loaded by UE4SS and, if the
+    game was updated and its code differs, it switches itself off. mods: UE4SS's Mods folder. True if it is installed."""
+    if not REWARD_DLL.is_file():
+        return False
+    folder = Path(mods) / REWARD_NAME
+    (folder / "dlls").mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(REWARD_DLL, folder / "dlls" / "main.dll")
+    (folder / "enabled.txt").write_text("", encoding="utf-8")
+    return True
+
+
+def remove_rewardfix(mods):
+    """Take the reward dll out; True if there was one. Raises PermissionError while the game has it loaded."""
+    folder = Path(mods) / REWARD_NAME
+    if not folder.is_dir():
+        return False
+    shutil.rmtree(folder)
+    return True
+
+
+def _has_new_maps(folder):
+    """True if CustomRealms' maps.txt still lists a map with a number of its own (200 or more)."""
+    try:
+        lines = (folder / "maps.txt").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return False
+    for line in lines:
+        parts = [part.strip() for part in line.split("|")]
+        if len(parts) >= 3 and parts[1].isdigit() and int(parts[1]) >= NEW_FIRST:
+            return True
+    return False
+
+
 def install_realms(mods, label, number, name, trial=None, words=None):
     """The Custom Realms tab (a script mod beside ours) and this map's line in its maps.txt.
     mods: UE4SS's Mods folder. label: what the tab shows for the map.
@@ -129,6 +168,7 @@ def install_realms(mods, label, number, name, trial=None, words=None):
     lines = _realm_lines(folder, level_name(name)) + [own]
     (folder / "maps.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
     _write_words(folder, level_name(name), words if number >= NEW_FIRST else None)
+    return install_rewardfix(mods) if number >= NEW_FIRST else False
 
 
 def _write_words(folder, level, words):
@@ -159,6 +199,8 @@ def remove_realms(mods, name=None):
         (folder / "maps.txt").write_text("".join(line + "\n" for line in lines), encoding="utf-8")
         if (folder / "texts.txt").is_file():
             _write_words(folder, None if not name else level_name(name), None)
+        if not _has_new_maps(folder):
+            remove_rewardfix(mods)
 
 
 def remove_script(folder):

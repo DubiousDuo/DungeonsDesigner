@@ -2659,7 +2659,9 @@ $('build').onclick = async () => {
     const reply = await request('/api/build', { own });
     if (reply.problem) note(`Not built: ${reply.problem}.`, true);
     else if (reply.installed && own) note('Your map is in the game. Restart the game, then pick Creeper Woods on the '
-      + 'mission map to play it. "Take mod out of game" gives the real one back.');
+      + 'mission map to play it. "Take mod out of game" gives the real one back.'
+      + (reply.dll ? ' It also put a small reward helper (RewardFix, a .dll) in the game\'s UE4SS Mods folder, so your map can pay a reward; '
+        + 'it is taken out with the mod.' : ''));
     else if (reply.installed) note(`In the game folder: ${reply.installed}. Start the game (restart it if it was open).`);
     else note(`Built: ${reply.built}. The game folder wasn't found, so copy it into Paks\\~mods yourself.`);
   } catch (error) { note(error.message, true); }
