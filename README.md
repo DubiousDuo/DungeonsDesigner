@@ -49,8 +49,6 @@ objectives and its loading picture. A map that takes Creeper Woods' place replac
 picture while the mod is in the game; a box left empty keeps Creeper Woods' own. A picture is cut to 16:9. Text is
 English only, and it is built on the newest text file another mod already has, so build again after adding or
 changing a mod that changes the game's text.
-The same dialog sets the **reward and modifiers** (the end chest's rarity and kind, your speed and the like). They
-need UE4SS and apply only to a map that takes Creeper Woods' place, not to one in Custom Realms.
 
 ## A map of its own: Custom Realms
 **Build as its own map** packs your map under a file name and mission number of its own (200 and up) and leaves
@@ -98,6 +96,8 @@ keys. Left click breaks the block under the cursor, right click places one, E pi
 - `settings.json` holds your key. Don't share it, or the `Game files` folder.
 
 ## Not working yet
+- **Choosing a reward or changing the rules** (speed, damage, mob enchantments) for your map. A first try did nothing, so the
+  settings are left out of 0.1.
 - **Chests in your own maps.** The game places a chest as an object in a tile's map file, which the Designer can't
   make yet. (A region that tried to give one with a fight did nothing.)
 - Custom Realms maps: no choice of reward, no end cinematic, subtitles or music, and a blank loading-screen name.
@@ -107,5 +107,4 @@ keys. Left click breaks the block under the cursor, right click places one, E pi
 - The viewer is close to the game, not identical.
 - No scripting, or changing which tiles a mission is made of.
 - In the whole map, one tile is edited at a time: nothing can be placed or dragged across a tile edge.
-- Mobs on a single spawn spot and changed chests are new and little tested. Fight regions and the reward and modifiers
-  settings have had little play.
+- Mobs on a single spawn spot and changed chests are new and little tested. Fight regions have had little play.

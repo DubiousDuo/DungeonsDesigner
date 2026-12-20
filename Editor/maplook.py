@@ -102,8 +102,16 @@ def clean_trial(values):
     return out
 
 
+# The reward and modifiers settings lend the map one of the game's daily trial definitions (see gamemod/main.lua). That
+# was never seen working in the game (2026-12-20 test: nothing changed), so 0.1 leaves it out: the dialog part is hidden
+# and nothing is installed for it. Set True to bring it back while it is worked on.
+TRIALS = False
+
+
 def trial_lines(values):
     """The lines of trial.txt for the script: the paired settings joined the way the game writes them."""
+    if not TRIALS:
+        return {}
     out = dict(clean_trial(values))
     for field, share in PAIRS.items():
         if field in out:
