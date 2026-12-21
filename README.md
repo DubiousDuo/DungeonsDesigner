@@ -4,10 +4,10 @@ A map editor for Minecraft Dungeons. It runs on your PC.
 An unofficial fan tool, not made or endorsed by Mojang or Microsoft.
 
 ## Start
-1. Download `DungeonsDesigner.exe` from [Releases](https://github.com/DubiousDuo/DungeonsDesigner/releases). There is
-   nothing else to install.
-2. Put it in a folder of its own and run it. Your settings and projects are kept in that folder. (Windows may warn about
-   an unknown publisher: the file is not signed.)
+1. Download `DungeonsDesigner-0.1-windows.zip` from [Releases](https://github.com/DubiousDuo/DungeonsDesigner/releases)
+   or NexusMods, and unzip it. There is nothing else to install.
+2. Open the `DungeonsDesigner` folder and run `DungeonsDesigner.exe`. Your settings and projects are kept in that folder.
+   (Windows may warn about an unknown publisher: the file is not signed.)
 3. The first time, check the game folder, paste your key and press **Start**. Unpacking takes a while.
 
 To change folders later: **Settings > Game files and folders**.
