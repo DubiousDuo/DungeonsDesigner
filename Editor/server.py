@@ -958,13 +958,20 @@ class Game:
                 try:
                     pictured = (home / "picture.dxt1").read_bytes() if (home / "picture.dxt1").is_file() else None
                     looks, text_from = maplook.files(self.content, self.mods, load_json(home / "map.json"), pictured,
-                                                     skip=(ownmap.PAK_NAME, edits.PAK_NAME),
+                                                     stock_only=True,
                                                      level=ownmap.level_name(own) if beside else None,
                                                      number=self.number_of(own) if beside else None)
                 except (ValueError, OSError) as error:
                     return {"problem": f"the map's name and picture: {plain(error)}"}
                 files.update(looks)
-            name, other = (ownmap.PAK_NAME, edits.PAK_NAME) if beside else (edits.PAK_NAME, ownmap.PAK_NAME)
+            name = ownmap.pak_name(own) if beside else edits.PAK_NAME
+            if beside:                                  # what the Mod Manager reads to list the map's diamond
+                shown = load_json(self.maps_dir / own / "map.json") if own in self.mine else {}
+                number = self.number_of(own) if own in self.mine else ownmap.MISSIONS[door]
+                path = ownmap.MANIFEST + ownmap.level_name(own) + ".json"
+                files[path] = looks[path] = ownmap.manifest(
+                    own, shown.get("name") or own.replace("_", " ").title(), number,
+                    maplook.trial_lines(shown.get("trial")) if own in self.mine else None, shown)
             built = self.builds / name
             edits.write_pak(built, files)
             installed = None
@@ -980,7 +987,12 @@ class Game:
             if self.mods:
                 try:
                     self.mods.mkdir(exist_ok=True)
-                    self.take_pak(other)                # one of the two at a time
+                    if beside:                          # the mod for the mission and the old all-in-one pak go; other maps stay
+                        self.take_pak(edits.PAK_NAME)
+                        self.take_pak(ownmap.LEGACY_PAK)
+                    else:                               # the mod for the mission: no map of its own beside it
+                        for old in self.designer_paks():
+                            self.take_pak(old)
                     self.take_pak(name)
                     (self.mods / name).write_bytes(built.read_bytes())
                     installed = str(self.mods / name)
@@ -1017,6 +1029,13 @@ class Game:
             return {"problem": "only a map of your own can stand in for a mission"}
         return self.build(own=group, door=mymaps.LOOKS_LIKE, replace=True)
 
+    def designer_paks(self):
+        """Every pak of a map of its own in the game (switched on or off), by the name take_pak wants."""
+        found = {ownmap.LEGACY_PAK}
+        if self.mods and Path(self.mods).is_dir():
+            found |= {p.name.removesuffix("disabled") for p in Path(self.mods).glob(ownmap.PAK_PREFIX + "*.pak*")}
+        return sorted(found)
+
     def take_pak(self, name):
         """Remove one of our paks from the game, switched on or off. True if there was one."""
         found = [p for p in (self.mods / name, self.mods / (name + "disabled")) if p.is_file()]
@@ -1046,7 +1065,7 @@ class Game:
         if not self.mods:
             return {"removed": None}
         removed, stuck = [], []
-        for name in (edits.PAK_NAME, ownmap.PAK_NAME):          # each part on its own, so one that is in use
+        for name in (edits.PAK_NAME, *self.designer_paks()):    # each part on its own, so one that is in use
             try:                                                # does not stop the others
                 if self.take_pak(name):
                     removed.append(name)

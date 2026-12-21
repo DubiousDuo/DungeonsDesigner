@@ -310,15 +310,16 @@ def own_words(look, level, number=None):
     return out
 
 
-def files(content, mods, look, picture=None, skip=(), level=None, number=None):
+def files(content, mods, look, picture=None, skip=(), level=None, number=None, stock_only=False):
     """The files that give a map its look: ({path in the pak: bytes}, the mod whose text was built on or None).
-    level: for a map with a number of its own, the name of its level file."""
+    level: for a map with a number of its own, the name of its level file. stock_only: build on the game's own text,
+    not another mod's (the Mod Manager combines the mods' text, from what each changed, so each pak holds only its own)."""
     content = Path(content)
     changes = wanted(look, bool(level))
     adds = own_words(look, level, number) if level else {}
     out, based = {}, None
     if changes or adds:
-        data, based = current_text(content, mods, LOCRES, skip)
+        data, based = current_text(content, None if stock_only else mods, LOCRES, skip)
         if changes:
             data = patch_locres(data, changes)
         if adds:

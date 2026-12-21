@@ -6,7 +6,9 @@ import json
 import shutil
 from pathlib import Path
 
-PAK_NAME = "zz_DesignerMap.pak"
+PAK_PREFIX = "zz_Designer_"                 # each map of its own is a pak of its own: zz_Designer_<map>.pak
+LEGACY_PAK = "zz_DesignerMap.pak"           # what every map was packed as before that; taken out when a map is built
+MANIFEST = "Dungeons/Content/data/designer/"        # in the pak: <level>.json, which the Mod Manager reads to list the map
 MOD_NAME = "DesignerMaps"
 SCRIPT = Path(__file__).resolve().parent / "gamemod" / "main.lua"
 LOVIKA = "Dungeons/Content/data/lovika"
@@ -36,6 +38,24 @@ def no_id(document, sky):
     out = {key: value for key, value in document.items() if key != "id"}
     out["ambience-level-id"] = sky
     return out
+
+
+def pak_name(name):
+    """The pak a map of its own is packed as."""
+    return f"{PAK_PREFIX}{name}.pak"
+
+
+def manifest(name, label, number, trial=None, words=None):
+    """The small file inside a map's pak that says what the map is, so the Mod Manager can list its diamond (and take
+    it away when the pak is turned off): its name, the mission number it starts as, its level file, its words."""
+    made = {"format": 1, "name": " ".join(str(label).replace("|", " ").split()) or name, "number": number,
+            "level": level_name(name)}
+    if trial and number < NEW_FIRST:
+        made["trial"] = "; ".join(f"{key}={value}" for key, value in trial.items()
+                                  if not {";", "|"} & set(f"{key}{value}"))
+    if number >= NEW_FIRST:
+        made["words"] = {field: str((words or {}).get(field) or "") for field in ("name", "story_title", "story")}
+    return json.dumps(made, indent=1).encode("utf-8")
 
 
 def level_name(name):

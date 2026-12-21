@@ -53,8 +53,9 @@ end chest (the game counts it as completing Creeper Woods).
 **Name, story and picture…** (above Make Region) sets what your map is called in the game, its story, the words of its
 objectives and its loading picture. A map that takes Creeper Woods' place replaces Creeper Woods' words and loading
 picture while the mod is in the game; a box left empty keeps Creeper Woods' own. A picture is cut to 16:9. Text is
-English only, and it is built on the newest text file another mod already has, so build again after adding or
-changing a mod that changes the game's text.
+English only. Each map's pak holds the game's own text with only your map's words changed. Two mods that change words
+would wipe each other out, so use the Dungeons Mod Manager (it combines them and warns about clashes).
+
 
 ## A map of its own: Custom Realms
 **Build as its own map** packs your map under a file name and mission number of its own (200 and up) and leaves
@@ -67,7 +68,10 @@ three, and you start one from there.
   is `Native\RewardFix` and the README there has its SHA-256. It checks the game's code before it does anything and
   switches itself off if the game is not the version it knows. Like every UE4SS mod it can look like malware to a
   scanner, because it patches the running game in memory.
-- Restart the game after building. **Uninstall mod** (with the game closed) removes the map, the realm and
+- Each map is a pak of its own, `zz_Designer_<map>.pak`, with a small file inside that names the map. Building a map
+  replaces only that map's pak, so your other maps stay. The Dungeons Mod Manager lists them: turn a map's pak off or
+  delete it and its diamond goes (the Designer also writes the list when it builds).
+- Restart the game after building. **Uninstall mod** (with the game closed) removes every map of its own, the realm and
   RewardFix.
 - A custom map pays a **random reward** from the game's normal pools. You can't choose it yet.
 - Your map borrows Creeper Woods' look and sound. Its end has **no cinematic, subtitles or music**, and the loading
