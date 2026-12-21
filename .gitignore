@@ -45,3 +45,8 @@ level-texts.txt
 
 # captured game output: stays on this PC
 /Scripts/DebugCapture/gamelog.txt
+
+# working notes: kept on this PC
+/Multiplayer Test.md
+/PLAN.md
+/Test Run.md
