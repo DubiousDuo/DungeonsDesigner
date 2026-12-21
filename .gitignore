@@ -42,3 +42,6 @@ level-texts.txt
 /Other Information/Game Functions To Use.md
 # lists game addresses of crash sites and patch points: held back until it is decided whether to publish it
 /Other Information/Scripting Feasibility.md
+
+# captured game output: stays on this PC
+/Scripts/DebugCapture/gamelog.txt
