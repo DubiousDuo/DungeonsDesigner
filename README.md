@@ -1,21 +1,22 @@
 # Dungeons Designer 0.1
 
-A map editor for Minecraft Dungeons. It runs on your PC and opens in your web browser.
+A map editor for Minecraft Dungeons. It runs on your PC.
 An unofficial fan tool, not made or endorsed by Mojang or Microsoft.
+
+## Start
+1. Download `DungeonsDesigner.exe` from [Releases](https://github.com/DubiousDuo/DungeonsDesigner/releases). There is
+   nothing else to install.
+2. Put it in a folder of its own and run it. Your settings and projects are kept in that folder. (Windows may warn about
+   an unknown publisher: the file is not signed.)
+3. The first time, check the game folder, paste your key and press **Start**. Unpacking takes a while.
+
+To change folders later: **Settings > Game files and folders**.
 
 ## You need
 - Windows
 - Minecraft Dungeons (tested with the Steam version only)
-- [Python](https://www.python.org/downloads/) 3.9 or newer (made with 3.13). Tick **Add python.exe to PATH** when installing
 - About 5 GB free for the game's files
 - Minecraft Dungeons AES key
-
-## Start
-1. Unzip the download into a folder of its own.
-2. Run `Editor\Open Viewer.bat`. Keep its window open while you work.
-3. The first time, check the game folder, paste your key and press **Start**. Unpacking takes a while.
-
-To change folders later: **Settings > Game files and folders**.
 
 ## Make your first change
 1. Pick a map in the list on the left. The camp is `lobby001`.
@@ -25,13 +26,6 @@ To change folders later: **Settings > Game files and folders**.
 4. Start the game and visit the map.
 
 Your changes are saved in `Projects\mod.json`. The game's own files are never changed.
-
-## In a window of its own
-`DungeonsDesigner.exe` is the same editor in a window of its own, with no Python needed. It keeps your settings and
-projects in the folder it is in. (Windows may warn about an unknown publisher: the file is not signed.) To make it
-yourself, run `build.bat` once (it needs Python and `python -m pip install pyinstaller pywebview`).
-`Editor\Open Viewer.bat` still opens the editor in the browser. Settings kept by the browser, such as key binds,
-don't carry over to the window.
 
 ## A new map from nothing
 Press **+ Create empty map…** above the list, name it and choose a size (small, medium, large, about the size of Fiery
@@ -118,3 +112,15 @@ keys. Left click breaks the block under the cursor, right click places one, E pi
 - No scripting, or changing which tiles a mission is made of.
 - In the whole map, one tile is edited at a time: nothing can be placed or dragged across a tile edge.
 - Mobs on a single spawn spot and changed chests are new and little tested. Fight regions have had little play.
+
+## Running it from source instead
+You do not need this to use the Designer: it is for reading or changing the code.
+
+It needs [Python](https://www.python.org/downloads/) 3.9 or newer (made with 3.13). Tick **Add python.exe to PATH** when
+installing it.
+
+1. Download the source (**Code > Download ZIP** on GitHub) and unzip it into a folder of its own.
+2. Run `Editor\Open Viewer.bat`. It opens the editor in your web browser. Keep its window open while you work.
+
+To build the .exe yourself, run `python -m pip install pyinstaller pywebview`, then `build.bat`. Settings kept by the
+browser, such as key binds, don't carry over to the .exe's window.
