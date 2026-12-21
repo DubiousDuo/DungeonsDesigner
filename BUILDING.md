@@ -53,7 +53,7 @@ The released `DungeonsDesigner.exe` has SHA-256:
 A build of your own will **not** have the same SHA-256: PyInstaller stores times in the file, and Git may change line
 endings on checkout. To compare what is inside, unpack both with `pyi-archive_viewer` (it comes with PyInstaller).
 
-Checked on 2026-12-20: a build from a fresh clone of commit `dd15b49` held the same list of parts as the released
+Checked on 2026-12-20: a build from a fresh clone of commit `877a816` held the same list of parts as the released
 file. The only differences were line endings and build times.
 
 ## Why a scanner may flag it
