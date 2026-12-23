@@ -19,7 +19,8 @@ Written 2026-12-16. "Unknown" means it has to be tried before it can be promised
 | Installing on another PC | Released as an .exe; needs no Python |
 | New maps of your own | Works: from a flat floor, played from Custom Realms or in Creeper Woods' place |
 | Gates, levers, beacons, keys, locked and exit gates, ambushes, loot, freezing water, invisible walls | Work in game (2026-12-23) |
-| Ambushes after a button, time between waves, mobs out of ice and the like, reward chests, several ambushes in a map | Built, not tested in game |
+| Ambushes after a button, several ambushes in a map, time between waves, the ice effect, reward chests | Work in game (2026-12-23) |
+| The vines, water and whirlwind effects | Built, not tested in game |
 | Freezing water shown in the Designer, a warning when a gate blocks the way to what opens it | Built |
 | Guide in the app (`Editor\web\guide.md`) | Works. The readme is short and points to it |
 | Importing maps made with the older tools (.pak or .zip) | Look at, edit and put in the game under Custom Realms ("Import a map…", 2026-12-22). The Great Hall played in the game (2026-12-23), worked; imported maps are kept out of every other built mod |

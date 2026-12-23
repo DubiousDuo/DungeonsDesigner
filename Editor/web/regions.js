@@ -27,7 +27,7 @@ const ONE_BLOCK = ['lever', 'beacon', 'key', 'reward'];                    // th
 const FIRST_SIZE = { gate: [5, 3, 1], lock: [9, 3, 1], exitgate: [3, 3, 1], ambush: [5, 1, 5],
                      freeze: [5, 1, 5], wall: [5, 4, 1] };   // for a region still one block big
 let regionLooks = {};                   // {kind: [{ key, name, asset or widths, runs, color }]}, from the server
-let mobBursts = [];                     // the ways an ambush's mobs can come out: [{ key, name }], from the server
+let mobBursts = [];                     // what an ambush can show as it starts: [{ key, name }], from the server
 let undoStack = [], redoStack = [], lastSnap = null, regionClipboard = null;
 let myRegions = [], regionsFor = null, chosenRegion = -1, mobNames = [], regionSaves = Promise.resolve(), regionEdit = 0;
 
@@ -56,6 +56,11 @@ function openerOf(letter) {
   const steps = objectiveSteps().map(step => step.map(i => myRegions[i]));
   return steps.filter(([first]) => first.kind !== 'lock' && first.link === letter).at(-1)
     || linked(letter, 'ambush').slice(-1);
+}
+// The one ambush in a map that can show an effect. myregions.py _shown() does the same.
+function shownAmbush() {
+  const fights = myRegions.filter(r => r.kind === 'ambush' && r.mobs.length);
+  return fights.find(r => r.after) || fights.find(r => r.burst);
 }
 const freeLetter = kind => [...LETTERS].find(letter => !linked(letter, kind).length) || 'A';
 const either = numbers => numbers.length > 1 ? `${numbers.slice(0, -1).join(', ')} or ${numbers.at(-1)}` : `${numbers[0]}`;
@@ -99,6 +104,9 @@ function regionHint(region) {
   }
   if (region.kind === 'ambush' && region.after && objectiveSteps()[0]?.includes(myRegions.indexOf(region))) {
     return ['No objective comes before it, so it starts with the map. Add a button or a fight before it.', true];
+  }
+  if (region.kind === 'ambush' && region.burst && region.mobs.length && shownAmbush() !== region) {
+    return [`Its effect won't show. A map has one spot for it, and ${names([shownAmbush()])} has that spot.`, true];
   }
   if (OPENERS.includes(region.kind) && letter) {
     const gates = linked(letter, 'gate'), chests = region.kind === 'ambush' ? linked(letter, 'reward') : [];
@@ -675,11 +683,11 @@ function drawRegions() {
       parts.push(number('Waves', region.waves || 1, 1, 8, value => { pause.hidden = value < 2; return region.waves = value; }), pause);
       const burst = el('select', undefined, { onchange: () => {
         if (burst.value) region.burst = burst.value; else delete region.burst;
-        keepRegions();
+        redraw();
       } });
-      burst.append(...[{ key: '', name: 'As usual' }, ...mobBursts].map(way => el('option', way.name, { value: way.key })));
+      burst.append(...[{ key: '', name: 'None' }, ...mobBursts].map(way => el('option', way.name, { value: way.key })));
       burst.value = region.burst || '';
-      const box = el('label', 'Mobs appear');
+      const box = el('label', 'Effect at the start');
       box.append(burst);
       parts.push(box);
     }

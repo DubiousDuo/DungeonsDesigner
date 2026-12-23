@@ -124,7 +124,8 @@ Players can't see the area of an ambush. **Starts** sets what sets it off:
 
 With several **Waves**, the next one comes after **Seconds between waves**, or as soon as the last one is beaten.
 
-**Mobs appear** makes them come out of ice, vines, water or a whirlwind.
+**Effect at the start** plays once in the middle of the area: ice, vines, water or a whirlwind. Only one ambush in a map can
+show it. An ambush that is an objective comes first.
 
 In a map with one ambush, its mobs spread over the area. With several, each ambush's mobs come from the middle of its area,
 so keep that spot clear.

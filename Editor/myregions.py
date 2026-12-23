@@ -79,12 +79,12 @@ REWARDS = {
     "wooden": ("Wooden chest", "Decor/Prefabs/RewardChest/BP_WoodenChest_Reward"),
 }
 LOOKS = {"gate": GATES, "lever": LEVERS, "beacon": BEACONS, "lock": LOCKS, "exitgate": EXITS, "reward": REWARDS}
-# How an ambush's mobs come out. key: (name, what the game shows before each of them)
+# What the game shows once, in the middle of an ambush, as it starts. key: (name, blueprint)
 BURSTS = {
-    "ice": ("Out of ice", "/Game/Actors/Ice/BP_Ice_ArenaBattle"),
-    "vines": ("Out of vines", "/Game/Actors/Jungle/BP_Jungle_ArenaBattle"),
-    "water": ("Out of water", "/Game/Actors/Oceans/BP_Ocean_ArenaBattle_OutofWater"),
-    "wind": ("In a whirlwind", "/Game/Content_DLC3/Actors/Mountains/BP_Mountain_ArenaBattle"),
+    "ice": ("Ice", "/Game/Actors/Ice/BP_Ice_ArenaBattle"),
+    "vines": ("Vines", "/Game/Actors/Jungle/BP_Jungle_ArenaBattle"),
+    "water": ("Water", "/Game/Actors/Oceans/BP_Ocean_ArenaBattle_OutofWater"),
+    "wind": ("Whirlwind", "/Game/Content_DLC3/Actors/Mountains/BP_Mountain_ArenaBattle"),
 }
 FIXED = ("lever", "lock", "exitgate", "reward")               # face the same way whatever the region
 WATER = 9
@@ -283,6 +283,14 @@ def _pinned(regions):
     return sum(region["kind"] == "ambush" and bool(region["mobs"]) for region in regions) > 1
 
 
+def _shown(regions):
+    """The ambush whose place the game shows. A tile has one point for the effects and diamonds of all its ambushes: its
+    first "arena" spot. An objective needs it most, then the first ambush with an effect."""
+    fights = [region for region in regions if region["kind"] == "ambush" and region["mobs"]]
+    return next((region for region in fights if region.get("after")),
+                next((region for region in fights if region.get("burst")), None))
+
+
 def _mob_spot(name):
     return name.replace("made_", "mobs_", 1)
 
@@ -333,6 +341,9 @@ def place(tile, regions):
                 spot["pos"] = [min(spot["pos"][0], x + sx - spot["size"][0]), y,
                                min(spot["pos"][2], z + sz - spot["size"][2])]
                 areas.append(spot)
+    shown = _shown(regions)
+    if shown and (shown.get("burst") or _pinned(regions)):
+        areas.insert(0, _area("spawn", "", "arena", _spot(shown)))
     return {**tile, "regions": areas, "doors": doors}
 
 
@@ -396,6 +407,9 @@ def notes(regions):
         elif letter in taken:
             out.append(f"Only one reward chest can have the letter {letter}.")
         taken.add(letter)
+    shown = _shown(regions)
+    if any(region.get("burst") and region["mobs"] and region is not shown for region in of("ambush")):
+        out.append("An ambush's effect was left out. A map can show only one, and an objective comes first.")
     first = next(iter(_steps(list(_named(regions)))), None)
     if first and first[0][0]["kind"] == "ambush":
         out.append("An ambush is the first objective, so it starts with the map. Put a button or a fight before it.")
@@ -420,14 +434,16 @@ def needs_words(regions):
     return any(region["kind"] in SWITCHES for region in regions)
 
 
-def _arena(region, name, group, pinned):
-    """An ambush as the game wants it. A wave comes once its time is up, or as soon as the one before it is beaten."""
+def _arena(region, name, group, pinned, shown):
+    """An ambush as the game wants it. A wave comes once its time is up, or as soon as the one before it is beaten.
+    Its gate has to be null when it has none: with anything else the game looks for a region called "gate" and leaves the
+    whole ambush out when there isn't one."""
     count = sum(mob["count"] for mob in region["mobs"])
     waves = [{"count": count, "groups": [group], "spawn-at-region": f"*.*.{_mob_spot(name)}"} if pinned else [count, group]
              for _ in range(region.get("waves", 1))]
     return {"stretch": "*", "interval": region.get("pause", 1), "rest-interval": 0, "start-time": 1,
-            "prespawn-mob": BURSTS[region["burst"]][1] if region.get("burst") else "", "waves": waves,
-            "gate": {"start-unlocked": True}}
+            "prespawn-mob": BURSTS[region["burst"]][1] if region.get("burst") and region is shown else "",
+            "waves": waves, "gate": None}
 
 
 def _closing(regions, letter, where, asset):
@@ -462,7 +478,7 @@ def level(document, regions):
         elif region["kind"] == "ambush" and region["mobs"]:
             group = f"devkit-{name}"
             groups.append({"id": group, "types": [{"type": m["type"], "weight": m["count"]} for m in region["mobs"]]})
-            arena = _arena(region, name, group, _pinned(regions))
+            arena = _arena(region, name, group, _pinned(regions), _shown(regions))
             if region.get("after"):                 # the game's own "Survive the ambush" objectives name their stretch
                 where = out["stretches"][0].setdefault("id", "devkit-map")
                 objectives[name] = {"id": name, "name": TITLE, "description": FIGHT_TEXT, "displayMode": "MainObjective",
