@@ -64,7 +64,8 @@ maps only.
 | Checkpoint | Where players come back after dying or falling. |
 | Mobs standing here | Mobs that are there from the start. |
 | Fight | Mobs players have to beat to go on. |
-| Ambush | Mobs that appear the first time a player steps in. Players can't see the area. |
+| Ambush | Mobs that appear when a player steps in, or after an objective. See [Ambushes](#ambushes). |
+| Reward chest | Appears when an ambush is beaten. See [Ambushes](#ambushes). |
 | Gate, Lever, Beacon | See [Gates and keys](#gates-and-keys). |
 | Key, Locked gate | See [Gates and keys](#gates-and-keys). |
 | Loot | The game picks what appears, often pots with emeralds. |
@@ -109,11 +110,29 @@ the same way, so build the wall or opening to suit. If a locked gate or exit gat
 ### Order of objectives
 
 Fights, levers, beacons and locked gates are objectives, done in the order they were made. **Earlier** and **Later** change
-that. An End point or Exit gate always comes last. Ambushes are not objectives.
+that. An End point or Exit gate always comes last. An ambush is an objective only when it starts after another one.
 
-### Several ambushes
+If a gate would shut players off from what opens it, the Designer says so when you build.
 
-Ambushes in one map may share the places where their mobs appear. Keep them well apart, or use one.
+## Ambushes
+
+Players can't see the area of an ambush. **Starts** sets what sets it off:
+
+- **When a player steps in:** once, the first time.
+- **After the objective before it:** it is an objective itself. For an ambush that starts with a button, make a **Lever or
+  button**, then the ambush.
+
+With several **Waves**, the next one comes after **Seconds between waves**, or as soon as the last one is beaten.
+
+**Mobs appear** makes them come out of ice, vines, water or a whirlwind.
+
+In a map with one ambush, its mobs spread over the area. With several, each ambush's mobs come from the middle of its area,
+so keep that spot clear.
+
+### A reward chest
+
+Make a **Reward chest** and give it the same letter as the ambush. The ambush has to start when a player steps in, and
+leaves one chest.
 
 ## Custom Realms
 

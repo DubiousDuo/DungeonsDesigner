@@ -15,17 +15,19 @@ const REGION_KINDS = [
   ['beacon', 'Beacon', 'An objective: light it. Opens the gates with its letter.', [0.3, 1, 1], 'Gates and keys'],
   ['key', 'Key', 'The key appears here. It opens the locked gate with its letter.', [1, 0.9, 0.2], 'Gates and keys'],
   ['lock', 'Locked gate', 'An objective: bring it the key with its letter.', [0.95, 0.7, 0.1], 'Gates and keys'],
+  ['reward', 'Reward chest', 'Appears here when the ambush with its letter is beaten.', [1, 0.8, 0.3], 'Areas'],
   ['loot', 'Loot', 'The game picks what appears, often pots with emeralds.', [0.2, 0.9, 0.5], 'Areas'],
   ['death', 'Death zone', 'Entering counts as falling out of the map.', [0.8, 0.1, 0.1], 'Areas'],
   ['freeze', 'Freezing water', 'The floor under this area becomes water. Falling in freezes a player and counts as falling out of the map.', [0.6, 0.8, 1], 'Areas'],
   ['wall', 'Invisible wall', 'Blocks players, as high as the area is.', [0.7, 0.7, 0.7], 'Areas'],
 ];
 const LETTERS = 'ABCDEFGH', OPENERS = ['fight', 'ambush', 'lever', 'beacon'];
-const WITH_LINK = [...OPENERS, 'gate', 'key', 'lock'], WITH_MOBS = ['mobs', 'fight', 'ambush'];
-const ONE_BLOCK = ['lever', 'beacon', 'key'];                    // these stand on one block, so there is nothing to resize
+const WITH_LINK = [...OPENERS, 'gate', 'key', 'lock', 'reward'], WITH_MOBS = ['mobs', 'fight', 'ambush'];
+const ONE_BLOCK = ['lever', 'beacon', 'key', 'reward'];                    // these stand on one block, so there is nothing to resize
 const FIRST_SIZE = { gate: [5, 3, 1], lock: [9, 3, 1], exitgate: [3, 3, 1], ambush: [5, 1, 5],
                      freeze: [5, 1, 5], wall: [5, 4, 1] };   // for a region still one block big
 let regionLooks = {};                   // {kind: [{ key, name, asset or widths, runs, color }]}, from the server
+let mobBursts = [];                     // the ways an ambush's mobs can come out: [{ key, name }], from the server
 let undoStack = [], redoStack = [], lastSnap = null, regionClipboard = null;
 let myRegions = [], regionsFor = null, chosenRegion = -1, mobNames = [], regionSaves = Promise.resolve(), regionEdit = 0;
 
@@ -48,6 +50,13 @@ function lookOf(region) {
 }
 const linked = (letter, ...kinds) => myRegions.filter(r => letter && r.link === letter && kinds.includes(r.kind));
 const trapped = letter => linked(letter, 'gate').some(gate => gate.trap);      // open until the ambush starts
+// What opens the gates with a letter: the last objective that has it, else the ambush players walk into.
+function openerOf(letter) {
+  if (!letter) return [];
+  const steps = objectiveSteps().map(step => step.map(i => myRegions[i]));
+  return steps.filter(([first]) => first.kind !== 'lock' && first.link === letter).at(-1)
+    || linked(letter, 'ambush').slice(-1);
+}
 const freeLetter = kind => [...LETTERS].find(letter => !linked(letter, kind).length) || 'A';
 const either = numbers => numbers.length > 1 ? `${numbers.slice(0, -1).join(', ')} or ${numbers.at(-1)}` : `${numbers[0]}`;
 
@@ -62,10 +71,10 @@ function regionHint(region) {
       return ['Gates that open together in this style must be equally wide.', true];
     }
     if (!letter) return ['Choose a letter, then give the same one to a lever, beacon, fight or ambush.', true];
-    const by = linked(letter, 'fight', 'lever', 'beacon'), traps = linked(letter, 'ambush');
-    if (by.length) return [`Opened by: ${names(by)}`, false];
-    if (traps.length) return trapped(letter) ? ['Open until the ambush starts, then shut until it is beaten.', false]
-      : ['Shut until the ambush is beaten. Put the ambush where players can reach it.', false];
+    const by = openerOf(letter);
+    if (by.length && by[0].kind !== 'ambush') return [`Opened by: ${names(by)}`, false];
+    if (by.length) return trapped(letter) ? ['Open until the ambush starts, then shut until it is beaten.', false]
+      : [`Shut until the ambush is beaten.${by[0].after ? '' : ' Put the ambush where players can reach it.'}`, false];
     return [`Nothing opens it yet. Give a lever, beacon, fight or ambush the letter ${letter}.`, true];
   }
   if (region.kind === 'lock' || region.kind === 'exitgate') {
@@ -81,9 +90,21 @@ function regionHint(region) {
     return locks.length ? [`Opens: ${names(locks)}`, false]
       : [letter ? `Nothing to open yet. Add a Locked gate with the letter ${letter}.` : 'Choose the letter of its locked gate.', true];
   }
+  if (region.kind === 'reward') {
+    const all = linked(letter, 'ambush'), from = all.filter(ambush => !ambush.after);
+    if (!all.length) return [letter ? `No ambush has the letter ${letter} yet.` : 'Choose the letter of its ambush.', true];
+    if (!from.length) return ['Its ambush has to start when a player steps in.', true];
+    if (linked(letter, 'reward')[0] !== region) return ['An ambush leaves one chest. This one won\'t appear.', true];
+    return [`From: ${names(from.slice(-1))}`, false];
+  }
+  if (region.kind === 'ambush' && region.after && objectiveSteps()[0]?.includes(myRegions.indexOf(region))) {
+    return ['No objective comes before it, so it starts with the map. Add a button or a fight before it.', true];
+  }
   if (OPENERS.includes(region.kind) && letter) {
-    const gates = linked(letter, 'gate');
-    return gates.length ? [`Opens: ${names(gates)}`, false] : [`No gate has the letter ${letter} yet.`, true];
+    const gates = linked(letter, 'gate'), chests = region.kind === 'ambush' ? linked(letter, 'reward') : [];
+    if (gates.length) return [`Opens: ${names(gates)}`, false];
+    if (chests.length) return [`Leaves: ${names(chests.slice(0, 1))}`, false];
+    return [`No gate ${region.kind === 'ambush' ? 'or reward chest ' : ''}has the letter ${letter} yet.`, true];
   }
   return ['', false];
 }
@@ -97,7 +118,8 @@ function objectiveSteps() {
       const key = [region.kind, region.link, lookOf(region)?.key].join();
       if (together[key]) return together[key].push(i);
       steps.push(together[key] = [i]);
-    } else if (switches || region.kind === 'lock' || (region.kind === 'fight' && region.mobs.length)) {
+    } else if (switches || region.kind === 'lock' || (region.kind === 'fight' && region.mobs.length)
+               || (region.kind === 'ambush' && region.after && region.mobs.length)) {
       steps.push([i]);
     }
   });
@@ -121,10 +143,11 @@ function placedLook(region) {
   if (!look) return null;
   const [x, y, z] = region.pos, [w, , d] = region.size;
   if (region.kind !== 'gate') {         // on the middle block of the floor, always turned the same way
-    return { asset: look.asset, at: [x + ((w - 1) >> 1) + 0.5, y, z + ((d - 1) >> 1) + 0.5], turned: true };
+    return { asset: look.asset, at: [x + ((w - 1) >> 1) + 0.5, y, z + ((d - 1) >> 1) + 0.5],
+             turned: region.kind === 'reward' ? 2 : 1 };        // quarter turns
   }
   const runs = runsAlong(region), asset = look.widths[wideOf(region)];
-  return asset && { asset, turned: runs === 'z',
+  return asset && { asset, turned: +(runs === 'z'),
            at: runs === 'x' ? [x + w / 2, y, z + ((d - 1) >> 1) + 0.5] : [x + ((w - 1) >> 1) + 0.5, y, z + d / 2] };
 }
 async function showLooks() {
@@ -143,7 +166,8 @@ async function showLooks() {
     }
     const groups = new Map();
     for (const { asset, at, turned } of wanted) {
-      const move = ([px, py, pz]) => turned ? [at[0] - pz, at[1] + py, at[2] + px] : [at[0] + px, at[1] + py, at[2] + pz];
+      const move = ([px, py, pz]) => turned === 2 ? [at[0] - px, at[1] + py, at[2] - pz]
+        : turned ? [at[0] - pz, at[1] + py, at[2] + px] : [at[0] + px, at[1] + py, at[2] + pz];
       for (const part of lookModels.get(asset)) await addModel(groups, [], { ...part, motion: null }, move);
     }
     if (round !== madeRound) return;                  // changed again while the pictures loaded
@@ -154,6 +178,48 @@ async function showLooks() {
   } catch (error) {
     madeShown = '';
     status(`Could not show the gates: ${error.message}`, undefined, true);
+  }
+}
+
+// Freezing water is drawn as a sheet just over the ground it will take the place of. One drawn on water changes nothing
+// when it is built, so nothing is drawn for it either (myregions.py _iced()).
+let pools = [], poolsShown = '', poolRound = 0;         // viewer.js draws them: [{ at, blocks }]
+async function showPools() {
+  const [sx, sy, sz] = tile.size;
+  const wet = ({ pos: [x, y, z], size: [w, h, d] }) => {
+    for (let b = y; b < Math.min(sy, y + h); b++) for (let c = z; c < z + d; c++) for (let a = x; a < x + w; a++) {
+      if ([8, 9].includes(tile.ids[(b * sz + c) * sx + a])) return true;
+    }
+    return false;
+  };
+  const wanted = ownMap() ? myRegions.filter(r => r.kind === 'freeze' && r.pos[1] > 0 && !wet(r))
+    .map(({ pos: [x, y, z], size: [w, , d] }) => ({ at: [x, y - 1 + 0.13, z], size: [w, 1, d] })) : [];
+  const picture = () => tile.lookup.get(9 * 16)?.layers?.[0];
+  const now = () => JSON.stringify([wanted, wanted.length ? picture() : 0]);
+  if (now() === poolsShown) return;
+  const round = ++poolRound, at = tile;
+  try {
+    if (wanted.length && picture() === undefined) {     // a map with no water of its own needs its picture first
+      if (!blockList) await loadBlocks();
+      await settledKinds(new Map([[0, [9, 0]]]), kindsById());
+    }
+    if (round !== poolRound || tile !== at) return;
+    const old = pools;
+    pools = wanted.map(({ at, size }) => {
+      const count = size[0] * size[2], blocks = [];
+      const fill = filler(size, new Uint16Array(count).fill(9), new Uint8Array((count + 1) >> 1), tile.lookup);
+      for (let z = 0; z < size[2]; z += CHUNK) for (let x = 0; x < size[0]; x += CHUNK) {
+        const solid = new Builder(), liquid = new Builder();
+        fill(solid, liquid, x, z);
+        if (liquid.quads) blocks.push({ ...liquid.upload(), blend: true });
+      }
+      return { at, blocks };
+    });
+    old.forEach(pool => freeMeshes(pool.blocks));
+    poolsShown = now();
+    dirty = true;
+  } catch (error) {
+    status(`Could not show the water: ${error.message}`, undefined, true);
   }
 }
 
@@ -169,6 +235,7 @@ function madeOutlines() {
     if (ownMap()) loadRegions();
   }
   showLooks();
+  showPools();
   const made = myRegions.map((region, i) => {
     const box = outline(region.pos, region.size, i === chosenRegion ? [1, 1, 1] : regionKind(region.kind)[3],
                         'region', regionLabel(region, i));
@@ -411,6 +478,7 @@ async function loadRegions() {
     lastSnap = JSON.stringify(myRegions);
     mobNames = reply.types;
     regionLooks = reply.looks;
+    mobBursts = reply.bursts;
     drawRegions();
     showRegionBoxes();
   } catch (error) {
@@ -480,7 +548,9 @@ function drawRegions() {
     if (kind === 'gate' || kind === 'lock') region.link = freeLetter(kind);
     else if (kind === 'key') region.link = myRegions.find(r => r.kind === 'lock' && r.link && !linked(r.link, 'key').length)?.link || freeLetter(kind);
     else if (kind === 'lever' || kind === 'beacon') region.link = myRegions.find(r => r.kind === 'gate' && r.link && !linked(r.link, ...OPENERS).length)?.link;
+    else if (kind === 'reward') region.link = myRegions.find(r => r.kind === 'ambush' && !r.after && r.link && !linked(r.link, 'reward').length)?.link;
     else delete region.link;
+    if (kind === 'ambush') region.pause ??= 5;
     if (ONE_BLOCK.includes(kind)) region.size = [1, 1, 1];
     if (FIRST_SIZE[kind] && region.size.join() === '1,1,1') {
       region.size = FIRST_SIZE[kind].map((v, k) => Math.min(v, tile.size[k]));
@@ -521,17 +591,30 @@ function drawRegions() {
     return value;
   }));
 
-  const parts = [type, el('p', regionKind(region.kind)[2])];
-  if (WITH_LINK.includes(region.kind) && !WITH_MOBS.includes(region.kind) || region.kind === 'exitgate') {
-    parts.at(-1).append(' ', el('a', 'Learn more', { href: '#', onclick: e => { e.preventDefault(); openGuide('gates-and-keys'); } }));
-  }
+  const parts = [type, el('p', region.kind === 'ambush' && region.after ? 'An objective: survive these mobs. Players can\'t see the area.'
+    : regionKind(region.kind)[2])];
+  const about = region.kind === 'ambush' || region.kind === 'reward' ? 'ambushes'
+    : region.kind === 'exitgate' || (WITH_LINK.includes(region.kind) && !WITH_MOBS.includes(region.kind)) ? 'gates-and-keys' : '';
+  if (about) parts.at(-1).append(' ', el('a', 'Learn more', { href: '#', onclick: e => { e.preventDefault(); openGuide(about); } }));
   const hint = el('p');
   parts.push(hint);
+  if (region.kind === 'ambush') {
+    const starts = el('select', undefined, { onchange: () => {
+      if (starts.value) region.after = true; else delete region.after;
+      redraw();
+    } });
+    starts.append(el('option', 'When a player steps in', { value: '' }), el('option', 'After the objective before it', { value: 'after' }));
+    starts.value = region.after ? 'after' : '';
+    const box = el('label', 'Starts');
+    box.append(starts);
+    parts.push(box);
+  }
   if (WITH_LINK.includes(region.kind)) {
     const letter = el('select', undefined, { onchange: () => { region.link = letter.value || undefined; redraw(); } });
-    letter.append(...['', ...LETTERS].map(value => el('option', value || (OPENERS.includes(region.kind) ? 'opens nothing' : 'choose…'), { value })));
+    letter.append(...['', ...LETTERS].map(value => el('option', value || (region.kind === 'ambush' ? 'none' : OPENERS.includes(region.kind) ? 'opens nothing' : 'choose…'), { value })));
     letter.value = region.link || '';
-    const box = el('label', region.kind === 'key' || region.kind === 'lock' ? 'Key letter' : 'Gate letter');
+    const box = el('label', region.kind === 'key' || region.kind === 'lock' ? 'Key letter'
+      : region.kind === 'ambush' ? 'Letter' : region.kind === 'reward' ? 'Ambush letter' : 'Gate letter');
     box.append(letter);
     parts.push(box);
   }
@@ -546,7 +629,7 @@ function drawRegions() {
     if (regionLooks[region.kind].length > 1) parts.push(box);
     if (region.kind === 'lever' && lookOf(region).key === 'lever') parts.push(el('p', 'It always hangs this way round. Put a wall behind it.'));
   }
-  if (region.kind === 'gate' && linked(region.link, 'ambush').length && !linked(region.link, 'fight', 'lever', 'beacon').length) {
+  if (region.kind === 'gate' && openerOf(region.link)[0]?.kind === 'ambush') {
     const first = el('select', undefined, { onchange: () => {
       for (const gate of linked(region.link, 'gate')) if (first.value) gate.trap = true; else delete gate.trap;
       redraw();
@@ -585,7 +668,21 @@ function drawRegions() {
   if (!ONE_BLOCK.includes(region.kind)) parts.push(el('b', 'Size'), row(...size));
   parts.push(el('b', 'Position'), row(...place));
   if (WITH_MOBS.includes(region.kind)) {
-    if (region.kind === 'ambush') parts.push(number('Waves', region.waves || 1, 1, 8, value => region.waves = value));
+    if (region.kind === 'ambush') {
+      const pause = number('Seconds between waves', region.pause || 1, 1, 60, value => region.pause = value);
+      pause.title = 'The next wave comes sooner if this one is beaten';
+      pause.hidden = !(region.waves > 1);
+      parts.push(number('Waves', region.waves || 1, 1, 8, value => { pause.hidden = value < 2; return region.waves = value; }), pause);
+      const burst = el('select', undefined, { onchange: () => {
+        if (burst.value) region.burst = burst.value; else delete region.burst;
+        keepRegions();
+      } });
+      burst.append(...[{ key: '', name: 'As usual' }, ...mobBursts].map(way => el('option', way.name, { value: way.key })));
+      burst.value = region.burst || '';
+      const box = el('label', 'Mobs appear');
+      box.append(burst);
+      parts.push(box);
+    }
     parts.push(el('b', region.kind === 'ambush' ? 'Mobs in each wave' : 'Mobs'));
     region.mobs.forEach((mob, i) => {
       const which = el('select', undefined, { onchange: () => { mob.type = which.value; keepRegions(); } });

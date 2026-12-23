@@ -2043,6 +2043,10 @@ function draw(now = performance.now()) {
       gl.uniform3fv(slideAt, pasteGhost.at);
       drawList(pasteGhost.blocks, blend);
     }
+    if (typeof pools !== 'undefined') for (const pool of pools) {      // regions.js: where Freezing water will be
+      gl.uniform3fv(slideAt, pool.at);
+      drawList(pool.blocks, blend);
+    }
     gl.uniform3f(slideAt, 0, 0, 0);
   };
   drawBlocks(false);

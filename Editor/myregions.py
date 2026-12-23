@@ -12,9 +12,9 @@ from collections import Counter
 import edits
 
 KINDS = ("", "mobs", "fight", "finish", "start", "door", "checkpoint", "death",     # "": not chosen yet
-         "ambush", "gate", "lever", "beacon", "key", "lock", "exitgate", "loot", "freeze", "wall")
+         "ambush", "gate", "lever", "beacon", "key", "lock", "exitgate", "loot", "freeze", "wall", "reward")
 WITH_MOBS = ("mobs", "fight", "ambush")
-WITH_LINK = ("fight", "ambush", "gate", "lever", "beacon", "key", "lock")           # a letter ties these together
+WITH_LINK = ("fight", "ambush", "gate", "lever", "beacon", "key", "lock", "reward")     # a letter ties these together
 SWITCHES = ("lever", "beacon")
 LETTERS = "ABCDEFGH"
 # the game's own words for an objective
@@ -73,8 +73,20 @@ EXITS = {
     "swamp": ("Soggy swamp", _DOOR + "BP_DoorExit_SS", "z", None),
     "canyon": ("Cacti canyon", _DOOR + "BP_DoorExit_CC", "z", None),
 }
-LOOKS = {"gate": GATES, "lever": LEVERS, "beacon": BEACONS, "lock": LOCKS, "exitgate": EXITS}
-FIXED = ("lever", "lock", "exitgate")               # face the same way whatever the region
+# The chest an ambush leaves when it is beaten. look: (name, blueprint)
+REWARDS = {
+    "fancy": ("Fancy chest", "Decor/Prefabs/RewardChest/BP_FancyChest_Reward"),
+    "wooden": ("Wooden chest", "Decor/Prefabs/RewardChest/BP_WoodenChest_Reward"),
+}
+LOOKS = {"gate": GATES, "lever": LEVERS, "beacon": BEACONS, "lock": LOCKS, "exitgate": EXITS, "reward": REWARDS}
+# How an ambush's mobs come out. key: (name, what the game shows before each of them)
+BURSTS = {
+    "ice": ("Out of ice", "/Game/Actors/Ice/BP_Ice_ArenaBattle"),
+    "vines": ("Out of vines", "/Game/Actors/Jungle/BP_Jungle_ArenaBattle"),
+    "water": ("Out of water", "/Game/Actors/Oceans/BP_Ocean_ArenaBattle_OutofWater"),
+    "wind": ("In a whirlwind", "/Game/Content_DLC3/Actors/Mountains/BP_Mountain_ArenaBattle"),
+}
+FIXED = ("lever", "lock", "exitgate", "reward")               # face the same way whatever the region
 WATER = 9
 
 
@@ -192,6 +204,12 @@ def clean(regions, size, types):
             made["trap"] = True
         if kind == "ambush":
             made["waves"] = max(1, min(8, int(region.get("waves", 1))))
+            if region.get("pause"):                     # seconds from one wave to the next; 1 without it
+                made["pause"] = max(1, min(60, int(region["pause"])))
+            if region.get("after"):                     # an objective, begun by the one before it
+                made["after"] = True
+            if region.get("burst") in BURSTS:
+                made["burst"] = region["burst"]
         out.append(made)
     return out
 
@@ -259,6 +277,16 @@ def _iced(tile, region):
     return out, {**region, "pos": [x, y - 1, z], "size": [sx, 1, sz]}
 
 
+def _pinned(regions):
+    """With several ambushes in a map, each needs a spot of its own for its mobs: the game picks among every spot
+    tagged "arena" in the tile, whichever ambush that is."""
+    return sum(region["kind"] == "ambush" and bool(region["mobs"]) for region in regions) > 1
+
+
+def _mob_spot(name):
+    return name.replace("made_", "mobs_", 1)
+
+
 def place(tile, regions):
     """The tile with the made regions in it."""
     tile = _walled(tile, [region for region in regions if region["kind"] == "wall"])
@@ -291,10 +319,13 @@ def place(tile, regions):
             areas.append(_area("loot", "", "", region))
         elif kind == "gate":
             areas.append(_area("trigger", name, "", _opening(region)))
-        elif kind in ("lever", "beacon", "key", "lock", "exitgate"):
+        elif kind in ("lever", "beacon", "key", "lock", "exitgate", "reward"):
             areas.append(_area("trigger", name, "", _spot(region)))
         elif kind == "ambush" and region["mobs"]:
-            areas.append(_area("trigger", name, "", region))            # stepping in here starts it
+            if not region.get("after"):
+                areas.append(_area("trigger", name, "", region))        # stepping in here starts it
+            if _pinned(regions):
+                areas.append(_area("spawn", _mob_spot(name), "nodefaultspawn", _spot(region)))
             # its mobs come out of spawn spots tagged "arena" (the game's are 2 by 1 by 2)
             (x, y, z), (sx, _, sz) = region["pos"], region["size"]
             for spot in edits.markers(_area("spawn", "", "arena", region), 4):
@@ -316,7 +347,8 @@ def _steps(named):
                 together[key].append((region, name))
                 continue
             steps.append(together.setdefault(key, [(region, name)]))
-        elif kind in SWITCHES or kind == "lock" or kind == "fight" and region["mobs"]:
+        elif (kind in SWITCHES or kind == "lock" or kind == "fight" and region["mobs"]
+              or kind == "ambush" and region.get("after") and region["mobs"]):
             steps.append([(region, name)])
     return steps
 
@@ -352,6 +384,21 @@ def notes(regions):
         letter = region.get("link")
         if not letter or letter not in keys:
             out.append(f"Locked gate {letter or ''}".strip() + " has no key. Add a Key region with the same letter.")
+    taken = set()
+    for region in of("reward"):
+        letter = region.get("link")
+        title = f"Reward chest {letter or ''}".strip()
+        beaten = [ambush for ambush in of("ambush") if letter and ambush.get("link") == letter and ambush["mobs"]]
+        if not beaten:
+            out.append(f"{title} has no ambush. Give an ambush the same letter.")
+        elif all(ambush.get("after") for ambush in beaten):
+            out.append(f"{title} only works with an ambush that starts when a player steps in.")
+        elif letter in taken:
+            out.append(f"Only one reward chest can have the letter {letter}.")
+        taken.add(letter)
+    first = next(iter(_steps(list(_named(regions)))), None)
+    if first and first[0][0]["kind"] == "ambush":
+        out.append("An ambush is the first objective, so it starts with the map. Put a button or a fight before it.")
     return out
 
 
@@ -371,6 +418,22 @@ def words(data):
 
 def needs_words(regions):
     return any(region["kind"] in SWITCHES for region in regions)
+
+
+def _arena(region, name, group, pinned):
+    """An ambush as the game wants it. A wave comes once its time is up, or as soon as the one before it is beaten."""
+    count = sum(mob["count"] for mob in region["mobs"])
+    waves = [{"count": count, "groups": [group], "spawn-at-region": f"*.*.{_mob_spot(name)}"} if pinned else [count, group]
+             for _ in range(region.get("waves", 1))]
+    return {"stretch": "*", "interval": region.get("pause", 1), "rest-interval": 0, "start-time": 1,
+            "prespawn-mob": BURSTS[region["burst"]][1] if region.get("burst") else "", "waves": waves,
+            "gate": {"start-unlocked": True}}
+
+
+def _closing(regions, letter, where, asset):
+    """An ambush's gate: shut until it is beaten. A trap is open until it starts."""
+    trap = any(region["kind"] == "gate" and region.get("link") == letter and region.get("trap") for region in regions)
+    return {"object": asset, "start-unlocked": trap, "regions": where}
 
 
 def level(document, regions):
@@ -399,11 +462,13 @@ def level(document, regions):
         elif region["kind"] == "ambush" and region["mobs"]:
             group = f"devkit-{name}"
             groups.append({"id": group, "types": [{"type": m["type"], "weight": m["count"]} for m in region["mobs"]]})
-            wave = [sum(m["count"] for m in region["mobs"]), group]
-            ambushes.append({"id": name, "trigger": f"*.*.{name}",
-                             "arena": {"stretch": "*", "interval": 1, "rest-interval": 0, "start-time": 1,
-                                       "prespawn-mob": "", "waves": [list(wave) for _ in range(region.get("waves", 1))],
-                                       "gate": {"start-unlocked": True}}})
+            arena = _arena(region, name, group, _pinned(regions))
+            if region.get("after"):                 # the game's own "Survive the ambush" objectives name their stretch
+                where = out["stretches"][0].setdefault("id", "devkit-map")
+                objectives[name] = {"id": name, "name": TITLE, "description": FIGHT_TEXT, "displayMode": "MainObjective",
+                                    "arena": {**arena, "stretch": where, "start-time": 2}}
+            else:
+                ambushes.append({"id": name, "trigger": f"*.*.{name}", "arena": arena})
         elif region["kind"] == "lock":
             color, letter = look_of(region)[3], region.get("link")
             keys = [f"*.*.{key}" for other, key in named if other["kind"] == "key" and other.get("link") == letter]
@@ -433,6 +498,8 @@ def level(document, regions):
         where, asset = _gates(named, letter)
         if where and region["kind"] == "fight":
             objectives[name]["killgroup"]["gate"] = {"regions": where, "object": asset}
+        elif where and region["kind"] == "ambush":
+            objectives[name]["arena"]["gate"] = _closing(regions, letter, where, asset)
         elif where:
             objectives[name]["click"].update({"locked-doors": where, "door-path": asset})
     out["objectives"] = out.get("objectives", []) + [objectives[step[0][1]] for step in steps] + finishes
@@ -440,14 +507,15 @@ def level(document, regions):
     if any(region["kind"] in FIXED for region in regions):
         entry["rotations"] = [0]                    # the map is not turned, so what the game never turns fits
     if ambushes:
-        letters = {region.get("link"): challenge for (region, name) in named for challenge in ambushes
-                   if challenge["id"] == name and region.get("link") not in opened}
+        letters = {region["link"]: challenge for (region, name) in named for challenge in ambushes
+                   if challenge["id"] == name and region.get("link")}
         for letter, challenge in letters.items():
-            where, asset = _gates(named, letter) if letter else ([], None)
-            if where:                               # shut until the ambush is beaten; a trap is open until it starts
-                trap = any(region["kind"] == "gate" and region.get("link") == letter and region.get("trap")
-                           for region in regions)
-                challenge["arena"]["gate"] = {"object": asset, "start-unlocked": trap, "regions": where}
+            where, asset = _gates(named, letter)
+            if where and letter not in opened:
+                challenge["arena"]["gate"] = _closing(regions, letter, where, asset)
+        for region, name in named:
+            if region["kind"] == "reward" and region.get("link") in letters:
+                letters[region["link"]].setdefault("reward", {"region": f"*.*.{name}", "object": look_of(region)[1]})
         out["challenges"] = out.get("challenges", []) + ambushes
         entry["challenges"] = [challenge["id"] for challenge in ambushes]    # it only runs in a tile that lists it
     if entry:

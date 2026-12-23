@@ -53,6 +53,7 @@ import mcmap
 import mcread
 import mymaps
 import myregions
+import reach
 import missions  # noqa: E402
 import mobmodels  # noqa: E402
 import myprefabs
@@ -271,7 +272,8 @@ class Game:
                     myregions.save(home, myregions.clean(made, size, types))
             except (ValueError, KeyError, TypeError, AttributeError) as error:
                 return {"problem": str(error)}
-        return {"regions": myregions.load(home), "types": types, "looks": myregions.looks()}
+        return {"regions": myregions.load(home), "types": types, "looks": myregions.looks(),
+                "bursts": [{"key": key, "name": burst[0]} for key, burst in myregions.BURSTS.items()]}
 
     def look_models(self, assets):
         """The models of gates, levers and the like, to show them where they are placed: {blueprint: its parts, or
@@ -1002,8 +1004,8 @@ class Game:
                             edits.apply(original, things, moves, copies), edited, self.names.get), spots)
                         count += len(moves) + len(copies) + len(edited) + len(spots)
                     if name == own and name in self.mine:
-                        document["objects"][number] = myregions.place(document["objects"][number],
-                                                                      myregions.load(self.maps_dir / name))
+                        document["objects"][number] = finished = myregions.place(document["objects"][number],
+                                                                                 myregions.load(self.maps_dir / name))
                     if copies:
                         found = (own, self.read(source)) if own else self.level_for(name, tile["id"])
                         if not found:
@@ -1073,6 +1075,10 @@ class Game:
                      "\"Build as its own map\"."] if left_out and not own else []
             if own in self.mine:
                 notes += myregions.notes(made)
+                try:
+                    notes += reach.notes(finished, made, self.names.get)
+                except Exception as error:              # only advice: the map is built either way
+                    print(f"Could not check the way to the gates: {error!r}")
                 if not any(region["kind"] in ("finish", "exitgate") for region in made):
                     notes.append("This map has no end, so players can only leave through the menu. "
                                  "Add an End point or an Exit gate.")
