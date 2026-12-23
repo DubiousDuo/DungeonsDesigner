@@ -952,6 +952,7 @@ class Game:
         with self.edit_lock:
             files, count, left_out = {}, 0, set()
             source, uses, changed = None, None, {}      # for a map of its own
+            crowded = False
             if own:
                 source = self.level_path(own)
                 uses = {g.lower().removesuffix("/objectgroup") for g in self.read(source).get("object-groups", [])}
@@ -1004,6 +1005,7 @@ class Game:
                             edits.apply(original, things, moves, copies), edited, self.names.get), spots)
                         count += len(moves) + len(copies) + len(edited) + len(spots)
                     if name == own and name in self.mine:
+                        crowded = myregions.crowded(document["objects"][number])
                         document["objects"][number] = finished = myregions.place(document["objects"][number],
                                                                                  myregions.load(self.maps_dir / name))
                     if copies:
@@ -1028,7 +1030,7 @@ class Game:
                 levels[file] = missions.apply(levels.get(file) or self.read(file), saved)
                 count += 1
             if own in self.mine and (made := myregions.load(self.maps_dir / own)):
-                levels[source] = myregions.level(levels.get(source) or self.read(source), made)
+                levels[source] = myregions.level(levels.get(source) or self.read(source), made, crowded)
                 count += len(made)
             else:
                 made = []

@@ -45,10 +45,15 @@ def pak_name(name):
     return f"{PAK_PREFIX}{name}.pak"
 
 
+def _listed(label, name):
+    """A map's name as maps.txt can hold it: one line, no "|", and no "#" in front, which would make it a comment."""
+    return " ".join(str(label).replace("|", " ").split()).lstrip("# ") or name
+
+
 def manifest(name, label, number, trial=None, words=None):
     """The small file inside a map's pak that says what the map is, so the Mod Manager can list its diamond (and take
     it away when the pak is turned off): its name, the mission number it starts as, its level file, its words."""
-    made = {"format": 1, "name": " ".join(str(label).replace("|", " ").split()) or name, "number": number,
+    made = {"format": 1, "name": _listed(label, name), "number": number,
             "level": level_name(name)}
     if trial and number < NEW_FIRST:
         made["trial"] = "; ".join(f"{key}={value}" for key, value in trial.items()
@@ -191,8 +196,7 @@ def install_realms(mods, label, number, name, trial=None, words=None):
     (folder / "enabled.txt").write_text("", encoding="utf-8")
     if not (folder / "mode.txt").exists():                  # how the maps are shown: a 4th realm on the map screen
         (folder / "mode.txt").write_text(REALMS_MODE + "\n", encoding="utf-8")
-    shown = " ".join(label.replace("|", " ").split()) or name
-    own = f"{shown} | {number} | {level_name(name)}"
+    own = f"{_listed(label, name)} | {number} | {level_name(name)}"
     if trial and number < NEW_FIRST:                                   # {setting: value}: this map's reward and modifiers
         own += " | " + "; ".join(f"{key}={value}" for key, value in trial.items()
                                  if not {";", "|"} & set(f"{key}{value}"))

@@ -82,17 +82,21 @@ Things that belong together share a letter, A to H.
 ### A gate with a lever
 
 1. Make a region in an opening and choose **Gate**. Make it as wide as the opening.
-2. Pick a style. Each style comes in certain widths, and the panel tells you when it doesn't fit.
+2. Pick a style. Each style comes in certain widths. If yours isn't one of them, the gate gets the next size up.
 3. Make a second region, choose **Lever or button**, and give it the same letter.
 
 A beacon, a fight or an ambush opens a gate the same way. With a fight or an ambush, the
 gate opens when the mobs are beaten.
 
 An ambush can also be a trap. Select the gate and set **Before the ambush** to **Open**: players walk through, the ambush
-starts, and the gate shuts until they win. If it is set to **Shut**, put the ambush where players can reach it.
+starts, and the gate shuts until they win. **Stone slab** and **Stone door** can't shut again, so pick another style for a
+trap. If it is set to **Shut**, put the ambush where players can reach it.
 
 One letter can have several gates and several levers. Players then have to use every lever. In styles made for one width
 only, gates that share a letter must be equally wide.
+
+Of the ambushes that start when a player steps in, only one can use a letter. A pasted copy has no letter if its letter is
+taken.
 
 ### A locked gate with a key
 
@@ -110,7 +114,8 @@ the same way, so build the wall or opening to suit. If a locked gate or exit gat
 ### Order of objectives
 
 Fights, levers, beacons and locked gates are objectives, done in the order they were made. **Earlier** and **Later** change
-that. An End point or Exit gate always comes last. An ambush is an objective only when it starts after another one.
+that. An End point or Exit gate always comes last. With several of them, players have to do every one, and **Earlier** and
+**Later** set which comes first. An ambush is an objective only when it starts after another one.
 
 If a gate would shut players off from what opens it, the Designer says so when you build.
 

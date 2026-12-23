@@ -2148,6 +2148,8 @@ function draw(now = performance.now()) {
 // Positions are kept by the server: it moves the blocks, saves the project and sends back the new tile.
 let editing = false, picked = null, ghost = null, marker = null, carrying = null, nudgeTimer = 0;
 let past = [], future = [];             // earlier and undone sets of changes, for this tile
+let stepCount = 0;                      // regions.js keeps an undo list of its own: "when" tells which came last
+const stepped = change => Object.assign(change, { when: ++stepCount });
 let building = false;                   // in Build mode (blocks.js)
 let saving = Promise.resolve();         // block changes on their way to the project file
 
@@ -2430,7 +2432,7 @@ async function commit({ moved, copies, edited = tile.edited }, remember = true, 
     const near = [camera.target[0], camera.target[2]];           // where a new piece should turn up
     const reply = await request('/api/edit', { group: tile.group, id: tile.id, moves: moved, copies, add, near, turn, face, edited });
     if (reply.problem) { status(say(reply.problem), undefined, true); return false; }
-    if (remember) { past.push(changes()); future = []; }
+    if (remember) { past.push(stepped(changes())); future = []; }
     tile.moved = reply.moved;
     tile.copies = reply.copies;
     tile.edited = reply.edited;
@@ -2496,15 +2498,15 @@ function aim(to) {
 
 async function undo() {
   if (!past.length || loading) return;
-  if (past.at(-1).cells) { const change = past.pop(); future.push(change); return applyCells(change, true); }
+  if (past.at(-1).cells) { const change = past.pop(); future.push(stepped(change)); return applyCells(change, true); }
   const now = changes();
-  if (await commit(past[past.length - 1], false)) { past.pop(); future.push(now); showPicked(); }
+  if (await commit(past[past.length - 1], false)) { past.pop(); future.push(stepped(now)); showPicked(); }
 }
 async function redo() {
   if (!future.length || loading) return;
-  if (future.at(-1).cells) { const change = future.pop(); past.push(change); return applyCells(change, false); }
+  if (future.at(-1).cells) { const change = future.pop(); past.push(stepped(change)); return applyCells(change, false); }
   const now = changes();
-  if (await commit(future[future.length - 1], false)) { future.pop(); past.push(now); showPicked(); }
+  if (await commit(future[future.length - 1], false)) { future.pop(); past.push(stepped(now)); showPicked(); }
 }
 
 // The objects of the open tile read again, without moving the camera or losing undo.

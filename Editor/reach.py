@@ -1,4 +1,5 @@
 """Can players get to what opens each gate? Walks a map of the user's own as it will be built, with its gates shut."""
+import re
 import struct
 from array import array
 
@@ -7,16 +8,17 @@ import mcmap
 import myregions
 
 NAMES = {"fight": "Fight", "ambush": "Ambush", "lever": "Lever or button", "beacon": "Beacon", "key": "Key",
-         "lock": "Locked gate"}
+         "lock": "Locked gate", "finish": "End point", "exitgate": "Exit gate"}
 GATE_TALL = 4                           # a gate stops people at least this high
+FLAT = re.compile(r"pressure_plate|redstone_wire|repeater|comparator|trapdoor|waterlily|tripwire")      # lie on the floor
 
 
-def _blocks(tile, name_of):
-    """The tile's blocks, one byte each: 1 for one that is in the way."""
+def _blocks(tile, name_of, flat):
+    """The tile's blocks, one byte each: 1 for one that is in the way. flat: whether things that lie on the floor are."""
     width, height, depth = tile["size"]
     n, raw = width * height * depth, edits.unpack(tile["blocks"])
     blocks = lambda number: bool(number) and not edits.SOFT.search(name_of(number) or "") \
-        and not mcmap.OPENS.search(name_of(number) or "")
+        and not mcmap.OPENS.search(name_of(number) or "") and (flat or not FLAT.search(name_of(number) or ""))
     if len(raw) <= 2 * n:
         return bytes(raw[:n]).translate(bytes(map(blocks, range(256))))
     ids = array("H", bytes(raw[:2 * n]))
@@ -26,10 +28,10 @@ def _blocks(tile, name_of):
 
 
 class Map:
-    def __init__(self, tile, name_of):
+    def __init__(self, tile, name_of, flat=True):
         self.width, self.height, self.depth = tile["size"]
         self.area = self.width * self.depth
-        self.ground = _blocks(tile, name_of)
+        self.ground = _blocks(tile, name_of, flat)
         self.stops = bytearray(self.ground)
         walls = edits.unpack(tile["boundaries"]) if tile.get("boundaries") else b""
         for x, y, z, tall in struct.iter_unpack(">4H", walls[:len(walls) // 8 * 8]):
@@ -70,8 +72,14 @@ class Map:
 
 
 def notes(tile, regions, name_of):
-    """One sentence if players would get stuck in front of a gate, else nothing. Only gates are to blame: a place that
-    can't be walked to with every gate open is left alone (there may be a way this doesn't know)."""
+    """One sentence if players would get stuck in front of a gate, else nothing. Things that lie on the floor count both
+    as a step up and as nothing: one can shut a low doorway, or be the lid of a hole. Either way through is enough."""
+    return _notes(tile, regions, name_of, True) and _notes(tile, regions, name_of, False)
+
+
+def _notes(tile, regions, name_of, flat):
+    """Only gates are to blame: a place that can't be walked to with every gate open is left alone (there may be a way
+    this doesn't know)."""
     named = list(myregions._named(regions))
     of = lambda kind, letter: [region for region in regions if region["kind"] == kind and region.get("link") == letter]
     starts, steps = [r for r in regions if r["kind"] == "start"], myregions._steps(named)
@@ -79,16 +87,16 @@ def notes(tile, regions, name_of):
     for number, step in enumerate(steps):
         if step[0][0]["kind"] != "lock" and step[0][0].get("link"):
             lasting[step[0][0]["link"]] = number
-    walked = [region for region in regions if region["kind"] == "ambush" and region["mobs"] and not region.get("after")
-              and region.get("link") and region["link"] not in lasting]
-    shut = [region for region in regions if region["kind"] == "gate" and (
-        region.get("link") in lasting
-        or any(region.get("link") == ambush["link"] for ambush in walked)) and not (
-        region.get("trap") and region["link"] in {r.get("link") for r in regions if r["kind"] == "ambush"})]
-    shut += [region for region in regions if region["kind"] == "lock"]
+    walked = [ambush for letter, ambush in myregions.walked_into(regions).items() if letter not in lasting]
+    # a gate that is open until its ambush starts is no obstacle
+    opened = {*lasting, *(ambush["link"] for ambush in walked)} - myregions._traps(regions)
+    shut = [region for region in regions if region["kind"] == "gate" and region.get("link") in opened]
+    walked = [ambush for ambush in walked if any(gate["link"] == ambush["link"] for gate in shut)]
+    shut += [region for region in regions if region["kind"] in ("lock", "exitgate")]
+    steps = steps + [[(region, "")] for region in myregions.endings(regions)]
     if not starts or not shut:
         return []
-    ground, begin = Map(tile, name_of), starts[0]
+    ground, begin = Map(tile, name_of, flat), starts[0]
 
     def wanted(step):
         """What players have to get to for this objective: every region of a group, or the group's one."""
@@ -102,7 +110,7 @@ def notes(tile, regions, name_of):
     while shut:
         seen, before = ground.reached(begin, shut), len(shut)
         for ambush in [a for a in walked if ground.at(seen, a)]:
-            shut = [gate for gate in shut if gate["kind"] == "lock" or gate["link"] != ambush["link"]]
+            shut = [gate for gate in shut if gate["kind"] != "gate" or gate["link"] != ambush["link"]]
         while done < len(steps):
             stuck = next((region for region in wanted(steps[done]) if not ground.at(seen, region)), None)
             if stuck:

@@ -823,7 +823,7 @@ async function editCells(list) {
     return out;
   }));
   if (!cells.length) return;
-  const change = { cells };
+  const change = stepped({ cells });
   past.push(change);
   future = [];
   applyCells(change, false);

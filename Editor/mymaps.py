@@ -18,8 +18,9 @@ DEFAULT_SKY = "creeperwoods"            # the real level whose sky and light a n
 
 
 def slug(name, taken):
-    """A folder name for a map's name that nothing else has; None if the name has no letters or numbers."""
-    base = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")[:32]
+    """A folder name for a map's name that nothing else has; None if the name has no letters or numbers. One in another
+    script, such as Russian or Chinese, gets "my_map": the game's files are named in plain letters."""
+    base = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")[:32] or ("map" if any(map(str.isalnum, name)) else "")
     if not base:
         return None
     made, number = f"my_{base}", 2
