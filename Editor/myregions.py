@@ -3,15 +3,121 @@
 The map's own files stay as they were made: these are added to the tile and to the level when the map is built.
 """
 import copy
+import csv
+import io
 import json
+import struct
 from collections import Counter
 
 import edits
 
-KINDS = ("", "mobs", "fight", "finish", "start", "door", "checkpoint", "death")     # "": not chosen yet
-WITH_MOBS = ("mobs", "fight")
-# the game's own words for an objective; new ones would need its text files changed
+KINDS = ("", "mobs", "fight", "finish", "start", "door", "checkpoint", "death",     # "": not chosen yet
+         "ambush", "gate", "lever", "beacon", "key", "lock", "exitgate", "loot", "freeze", "wall")
+WITH_MOBS = ("mobs", "fight", "ambush")
+WITH_LINK = ("fight", "ambush", "gate", "lever", "beacon", "key", "lock")           # a letter ties these together
+SWITCHES = ("lever", "beacon")
+LETTERS = "ABCDEFGH"
+# the game's own words for an objective
 TITLE, FIGHT_TEXT, FINISH_TEXT = "name_the_escape", "description_survice", "description_find_the_exit"
+KEY_TEXT = {"gold": "description_find_the_gold_key", "silver": "description_find_the_silver_key"}
+# words the game's list has none of, added to it by every map that uses them (see words())
+TABLE = "Decor/Text/creeperwoodsLabels.csv"
+WORDS = {
+    "designer_lever": "Pull the Lever", "designer_levers": "Pull the Levers",
+    "designer_button": "Press the Button", "designer_buttons": "Press the Buttons",
+    "designer_beacon": "Light the Beacon", "designer_beacons": "Light the Beacons",
+    "designer_bell": "Ring the Bell", "designer_bells": "Ring the Bells",
+    "designer_book": "Read the Book", "designer_books": "Read the Books",
+}
+
+# Gates. The game turns one to fit its opening, and there is a blueprint for each width it comes in. The levels name
+# that blueprint; or, for gates of several widths, the name without "_<width>", which the game then adds itself.
+# look: (name, {width: blueprint}, the name without a width or None)
+_ICE, _JUNGLE = "Decor/Prefabs/_Creepingwinter_Structures/Ice_DesignAssets/", "Decor/Prefabs/DingyJungle/Jungle_DesignAssets/"
+GATES = {
+    "door": ("Iron bars", {w: f"Decor/Prefabs/Door/BP_Door_{w}" for w in (3, 5, 6, 9, 11, 27)}, "Decor/Prefabs/Door/BP_Door"),
+    "slab": ("Stone slab", {5: "Decor/Prefabs/Door/BP_StoneDoorDown_5"}, None),
+    "stone": ("Stone door", {7: "Decor/Prefabs/Door/BP_StoneDoor_7"}, None),
+    "snow": ("Snowy bars", {w: f"{_ICE}BP_DoorWinter_{w}" for w in (5, 9)}, _ICE + "BP_DoorWinter"),
+    "ice": ("Ice", {w: f"{_ICE}BP_Gate_Ice_x{w}" for w in (5, 9)}, None),
+    "bamboo": ("Bamboo", {w: f"{_JUNGLE}BP_Gate_BB_Bamboo_x{w}" for w in (5, 9)}, None),
+    "temple": ("Jungle temple", {w: f"{_JUNGLE}Overgrown_Temple/BP_OT_Door_{w}x" for w in (5, 9)}, None),
+}
+# What players use to open one. look: (name, blueprint, the objective's words for one)
+LEVERS = {
+    "lever": ("Lever on a wall", "Decor/Prefabs/GuideBeacon/BP_DoorLever", "designer_lever"),
+    "button": ("Floor button, temple", _JUNGLE + "BP_Button_Temple", "designer_button"),
+    "rune": ("Floor button, ice", "Decor/Prefabs/_Creepingwinter_Structures/Buttons/BP_Button_LS_Rune_Beacon", "designer_button"),
+    "crank": ("Drawbridge lever", "Decor/Prefabs/DrawBridge_Switch/BP_Switch_Drawbridge", "designer_lever"),
+    "bell": ("Town bell", "Decor/Prefabs/TownBell/BP_Townbell", "designer_bell"),
+    "book": ("Magic book", "Decor/Prefabs/_Interactables/MagicBook/BP_MagicBook", "designer_book"),
+}
+BEACONS = {"beacon": ("Guide beacon", "Decor/Prefabs/GuideBeacon/BP_GuideBeacon", "designer_beacon")}
+# Locked gates (9 wide) and exit gates (3 wide). The game never turns these, so each only fits an opening that runs
+# one way, "x" or "z". That holds because level() has the game leave the map unturned. look: (name, blueprint, runs, key)
+_DOOR = "Decor/Prefabs/DoorExit/"
+LOCKS = {
+    "gold-desert": ("Gold, desert temple", _DOOR + "BP_DoorLocked_Gold_DesertTemple", "x", "gold"),
+    "gold-canyon": ("Gold, canyon", _DOOR + "BP_DoorLocked_Gold_CactiCanyon", "z", "gold"),
+    "gold-halls": ("Gold, highblock halls", _DOOR + "BP_DoorLocked_Gold_HighblockHalls", "z", "gold"),
+    "gold-fortress": ("Gold, fortress", _DOOR + "BP_DoorLocked_Gold_LonelyFortress", "z", "gold"),
+    "diamond-canyon": ("Diamond, canyon", _DOOR + "BP_DoorLocked_Silver_CactiCanyon", "x", "silver"),
+    "diamond-desert": ("Diamond, desert temple", _DOOR + "BP_DoorLocked_Silver_DesertTemple", "z", "silver"),
+}
+EXITS = {
+    "desert": ("Desert temple", _DOOR + "BP_DoorExit_DT", "x", None),
+    "pumpkin": ("Pumpkin pastures", _DOOR + "BP_DoorExit_PP", "x", None),
+    "desert-z": ("Desert temple", _DOOR + "BP_DoorExit_DT_Rot", "z", None),
+    "woods": ("Creeper woods", _DOOR + "BP_DoorExit_CW", "z", None),
+    "mines": ("Redstone mines", _DOOR + "BP_DoorExit_RM", "z", None),
+    "swamp": ("Soggy swamp", _DOOR + "BP_DoorExit_SS", "z", None),
+    "canyon": ("Cacti canyon", _DOOR + "BP_DoorExit_CC", "z", None),
+}
+LOOKS = {"gate": GATES, "lever": LEVERS, "beacon": BEACONS, "lock": LOCKS, "exitgate": EXITS}
+FIXED = ("lever", "lock", "exitgate")               # face the same way whatever the region
+WATER = 9
+
+
+def looks():
+    """What the page needs to know about each look: {kind: [{"key", "name", "asset", ...}]}. A gate has "widths",
+    {width: blueprint}, in place of "asset", and "mixes" when gates of several widths can open together."""
+    out = {}
+    for kind, table in LOOKS.items():
+        out[kind] = [{"key": key, "name": look[0],
+                      **({"widths": look[1], "mixes": bool(look[2])} if kind == "gate" else {"asset": look[1]}),
+                      **({"runs": look[2], "color": look[3]} if kind in ("lock", "exitgate") else {})}
+                     for key, look in table.items()]
+    return out
+
+
+def blueprints():
+    """Every blueprint a look can have."""
+    return {asset for table in LOOKS.values() for look in table.values()
+            for asset in (look[1].values() if isinstance(look[1], dict) else [look[1]])}
+
+
+def wide(region):
+    return max(region["size"][0], region["size"][2])
+
+
+def along(region):
+    """Which way an opening runs: its longer side."""
+    return "x" if region["size"][0] >= region["size"][2] else "z"
+
+
+def look_of(region):
+    """The (name, blueprint, ...) a region has. One that only fits openings running the other way gives its place to
+    the first that fits, of the same colour if there is one. "turn": the user says it stood crosswise."""
+    table = LOOKS[region["kind"]]
+    look = table.get(region.get("look")) or next(iter(table.values()))
+    if region["kind"] not in ("lock", "exitgate"):
+        return look
+    runs = along(region)
+    if region.get("turn"):
+        runs = "z" if runs == "x" else "x"
+    if look[2] == runs:
+        return look
+    return next(other for other in table.values() if other[2] == runs and other[3] == look[3])
 
 
 def load(home):
@@ -75,7 +181,18 @@ def clean(regions, size, types):
             if mob.get("type") not in types:
                 raise ValueError(f"no mob called {mob.get('type')}")
             mobs.append({"type": mob["type"], "count": max(1, min(30, int(mob.get("count", 1))))})
-        out.append({"kind": kind, "pos": pos, "size": extent, "mobs": mobs})
+        made = {"kind": kind, "pos": pos, "size": extent, "mobs": mobs}
+        if kind in LOOKS:
+            made["look"] = region.get("look") if region.get("look") in LOOKS[kind] else next(iter(LOOKS[kind]))
+        if kind in WITH_LINK and region.get("link") in tuple(LETTERS):
+            made["link"] = region["link"]
+        if kind in ("lock", "exitgate") and region.get("turn"):
+            made["turn"] = True
+        if kind == "gate" and region.get("trap"):       # with an ambush: open until it starts
+            made["trap"] = True
+        if kind == "ambush":
+            made["waves"] = max(1, min(8, int(region.get("waves", 1))))
+        out.append(made)
     return out
 
 
@@ -92,8 +209,59 @@ def _area(kind, name, tags, region):
             "pos": list(region["pos"]), "size": list(region["size"])}
 
 
+def _spot(region):
+    """One block in the middle of a region's floor: where the game puts an object."""
+    (x, y, z), (sx, _, sz) = region["pos"], region["size"]
+    return {"pos": [x + (sx - 1) // 2, y, z + (sz - 1) // 2], "size": [1, 1, 1]}
+
+
+def _opening(region):
+    """A gate's region as the game's own are: as wide as the opening, one block deep and one high."""
+    (x, y, z), (sx, _, sz) = region["pos"], region["size"]
+    if along(region) == "x":
+        return {"pos": [x, y, z + (sz - 1) // 2], "size": [sx, 1, 1]}
+    return {"pos": [x + (sx - 1) // 2, y, z], "size": [1, 1, sz]}
+
+
+def _walled(tile, regions):
+    """The tile with these regions in its list of invisible walls: a column on each block of floor, as four numbers of
+    two bytes, x, y, z and how high. (A region tagged "boundary-force", which the game's maps also have, stops nobody.)"""
+    old = edits.unpack(tile["boundaries"]) if tile.get("boundaries") else b""
+    new = [struct.pack(">4H", x, region["pos"][1], z, region["size"][1]) for region in regions
+           for x, z in _floor(region)]
+    return {**tile, "boundaries": edits.pack(old + b"".join(new))} if new else tile
+
+
+def _floor(region):
+    (x, _, z), (sx, _, sz) = region["pos"], region["size"]
+    return [(a, b) for a in range(x, x + sx) for b in range(z, z + sz)]
+
+
+def _iced(tile, region):
+    """The tile with water for a Freezing water region, and the region's place in it. In the game's maps the water is
+    in the region itself. One drawn on dry ground, or on top of water, goes a block down, and the ground there turns
+    to water."""
+    (x, y, z), (sx, sy, sz) = region["pos"], region["size"]
+    width, height, depth = tile["size"]
+    raw = edits.unpack(tile["blocks"])
+    step = 2 if len(raw) > 2 * width * height * depth else 1
+    at = [((b * depth + c) * width + a) * step for b in range(y, y + sy) for a, c in _floor(region)]
+    if y == 0 or any(int.from_bytes(raw[i: i + step], "big") in (8, WATER) for i in at):
+        return tile, region
+    # planes: the water counts as the top of its column, and one stands a block lower in it, both as in the game's maps
+    out = edits.set_blocks(tile, {f"{a},{y - 1},{c}": [WATER, 0] for a, c in _floor(region)})
+    walk = bytearray(edits.unpack(tile["walkable-plane"])) if "walkable-plane" in tile else bytearray()
+    if len(walk) == width * depth:
+        for a, c in _floor(region):
+            if walk[c * width + a] == y:
+                walk[c * width + a] = y - 1
+        out = {**out, "walkable-plane": edits.pack(walk)}
+    return out, {**region, "pos": [x, y - 1, z], "size": [sx, 1, sz]}
+
+
 def place(tile, regions):
     """The tile with the made regions in it."""
+    tile = _walled(tile, [region for region in regions if region["kind"] == "wall"])
     areas = [dict(area) for area in tile.get("regions", [])]
     doors = [dict(door) for door in tile.get("doors", [])]
     if any(region["kind"] == "start" for region in regions):
@@ -116,16 +284,104 @@ def place(tile, regions):
             doors.append({"name": f"exit{len(doors)}", "pos": list(region["pos"]), "size": list(region["size"]), "tags": ""})
         elif kind in ("checkpoint", "death"):
             areas.append(_area("trigger", kind, kind, region))
+        elif kind == "freeze":
+            tile, region = _iced(tile, region)
+            areas.append(_area("trigger", kind, kind, region))
+        elif kind == "loot":
+            areas.append(_area("loot", "", "", region))
+        elif kind == "gate":
+            areas.append(_area("trigger", name, "", _opening(region)))
+        elif kind in ("lever", "beacon", "key", "lock", "exitgate"):
+            areas.append(_area("trigger", name, "", _spot(region)))
+        elif kind == "ambush" and region["mobs"]:
+            areas.append(_area("trigger", name, "", region))            # stepping in here starts it
+            # its mobs come out of spawn spots tagged "arena" (the game's are 2 by 1 by 2)
+            (x, y, z), (sx, _, sz) = region["pos"], region["size"]
+            for spot in edits.markers(_area("spawn", "", "arena", region), 4):
+                spot["size"] = [min(2, sx), 1, min(2, sz)]
+                spot["pos"] = [min(spot["pos"][0], x + sx - spot["size"][0]), y,
+                               min(spot["pos"][2], z + sz - spot["size"][2])]
+                areas.append(spot)
     return {**tile, "regions": areas, "doors": doors}
 
 
+def _steps(named):
+    """The objectives in order, each as its [(region, name)]: switches with the same letter and look are one."""
+    steps, together = [], {}
+    for region, name in named:
+        kind = region["kind"]
+        if kind in SWITCHES and region.get("link"):
+            key = kind, region["link"], look_of(region)
+            if key in together:
+                together[key].append((region, name))
+                continue
+            steps.append(together.setdefault(key, [(region, name)]))
+        elif kind in SWITCHES or kind == "lock" or kind == "fight" and region["mobs"]:
+            steps.append([(region, name)])
+    return steps
+
+
+def _gates(named, letter):
+    """The gates with a letter: ([where they are], the one blueprint they share)."""
+    found = [(region, name) for region, name in named if region["kind"] == "gate" and region.get("link") == letter]
+    if not found:
+        return [], None
+    _, widths, bare = look_of(found[0][0])
+    sizes = {wide(region) for region, _ in found}
+    asset = bare if bare and len(sizes) > 1 else widths.get(wide(found[0][0])) or bare or next(iter(widths.values()))
+    return [f"*.*.{name}" for _, name in found], asset
+
+
+def notes(regions):
+    """What is missing for the gates, keys and switches to work, one sentence each."""
+    out = []
+    of = lambda *kinds: [region for region in regions if region["kind"] in kinds]
+    openers = {region.get("link") for region in of("fight", "ambush", *SWITCHES)}
+    for region in of("gate"):
+        letter = region.get("link")
+        title = f"Gate {letter}" if letter else "A gate"
+        if not letter or letter not in openers:
+            out.append(f"{title} has nothing to open it. Give a lever, beacon or fight the same letter.")
+        _, widths, mixes = look_of(region)
+        if wide(region) not in widths:
+            out.append(f"{title} is {wide(region)} wide, and that style comes {_either(widths)} wide.")
+        elif not mixes and any(other.get("link") == letter and wide(other) != wide(region) for other in of("gate")):
+            out.append(f"{title}: gates that open together in that style must be equally wide.")
+    keys = {region.get("link") for region in of("key")}
+    for region in of("lock"):
+        letter = region.get("link")
+        if not letter or letter not in keys:
+            out.append(f"Locked gate {letter or ''}".strip() + " has no key. Add a Key region with the same letter.")
+    return out
+
+
+def _either(numbers):
+    *most, last = map(str, numbers)
+    return f"{', '.join(most)} or {last}" if most else last
+
+
+def words(data):
+    """The game's list of objective words with ours at its end. Every map adds the same ones, so maps never clash."""
+    text = data.decode("utf-8-sig", "replace")
+    have = {row[0].lower() for row in csv.reader(io.StringIO(text)) if row}
+    out = io.StringIO()
+    csv.writer(out, lineterminator="\r\n").writerows((k, v) for k, v in WORDS.items() if k not in have)
+    return data + (b"" if data.endswith(b"\n") else b"\r\n") + out.getvalue().encode()
+
+
+def needs_words(regions):
+    return any(region["kind"] in SWITCHES for region in regions)
+
+
 def level(document, regions):
-    """The level with its mob groups and objectives: the fights in the order made, then the end points."""
+    """The level with its mob groups and objectives: fights, switches and locked gates in the order made, then the end
+    points."""
     out = copy.deepcopy(document)
     out.setdefault("loctable-id", "creeperwoods")    # where the objective text above is looked up
     groups = out.setdefault("mob-groups", [])
-    standing, fights, finishes = [], [], []
-    for region, name in _named(regions):
+    standing, objectives, finishes, ambushes = [], {}, [], []
+    named = list(_named(regions))
+    for region, name in named:
         if region["kind"] == "mobs":
             for mob in region["mobs"]:
                 group = f"devkit-{mob['type']}"
@@ -136,14 +392,69 @@ def level(document, regions):
         elif region["kind"] == "fight" and region["mobs"]:
             group = f"devkit-{name}"
             groups.append({"id": group, "types": [{"type": m["type"], "weight": m["count"]} for m in region["mobs"]]})
-            fights.append({"id": name, "name": TITLE, "description": FIGHT_TEXT, "displayMode": "MainObjective",
-                           "killgroup": {"mobs": [sum(m["count"] for m in region["mobs"]), group],
-                                         "reward": [1, "emerald"], "spawn-regions": [f"*.*.{name}"],
-                                         "marker-region": f"*.*.{name}"}})
+            objectives[name] = {"id": name, "name": TITLE, "description": FIGHT_TEXT, "displayMode": "MainObjective",
+                                "killgroup": {"mobs": [sum(m["count"] for m in region["mobs"]), group],
+                                              "reward": [1, "emerald"], "spawn-regions": [f"*.*.{name}"],
+                                              "marker-region": f"*.*.{name}"}}
+        elif region["kind"] == "ambush" and region["mobs"]:
+            group = f"devkit-{name}"
+            groups.append({"id": group, "types": [{"type": m["type"], "weight": m["count"]} for m in region["mobs"]]})
+            wave = [sum(m["count"] for m in region["mobs"]), group]
+            ambushes.append({"id": name, "trigger": f"*.*.{name}",
+                             "arena": {"stretch": "*", "interval": 1, "rest-interval": 0, "start-time": 1,
+                                       "prespawn-mob": "", "waves": [list(wave) for _ in range(region.get("waves", 1))],
+                                       "gate": {"start-unlocked": True}}})
+        elif region["kind"] == "lock":
+            color, letter = look_of(region)[3], region.get("link")
+            keys = [f"*.*.{key}" for other, key in named if other["kind"] == "key" and other.get("link") == letter]
+            objectives[name] = {"id": name, "name": TITLE, "description": KEY_TEXT[color], "displayMode": "MainObjective",
+                                "click": {"object": look_of(region)[1], "count": 1, "locations": [f"*.*.{name}"],
+                                          **({"key-locations": keys, "key-type": color} if keys else {})}}
+        elif region["kind"] == "exitgate":
+            finishes.append({"id": name, "name": TITLE, "description": FINISH_TEXT, "displayMode": "MainObjective",
+                             "click": {"object": look_of(region)[1], "count": 1, "locations": [f"*.*.{name}"]}})
         elif region["kind"] == "finish":
             finishes.append({"id": name, "name": TITLE, "description": FINISH_TEXT, "displayMode": "MainObjective",
                              "gauntlet": {"end-region": f"*.*.{name}", "marker-region": f"*.*.{name}"}})
     if standing:
         out["default-mobs"] = {"only": standing, "density": 1}
-    out["objectives"] = out.get("objectives", []) + fights + finishes
+    steps, opened = _steps(named), set()
+    for step in reversed(steps):                    # a gate opens with the last objective that has its letter
+        region, name = step[0]
+        if region["kind"] in SWITCHES:
+            _, asset, text = look_of(region)
+            objectives[name] = {"id": name, "name": TITLE, "description": text + ("s" if len(step) > 1 else ""),
+                                "displayMode": "MainObjective",
+                                "click": {"object": asset, "count": len(step), "locations": [f"*.*.{n}" for _, n in step]}}
+        letter = region.get("link")
+        if region["kind"] == "lock" or not letter or letter in opened:
+            continue
+        opened.add(letter)
+        where, asset = _gates(named, letter)
+        if where and region["kind"] == "fight":
+            objectives[name]["killgroup"]["gate"] = {"regions": where, "object": asset}
+        elif where:
+            objectives[name]["click"].update({"locked-doors": where, "door-path": asset})
+    out["objectives"] = out.get("objectives", []) + [objectives[step[0][1]] for step in steps] + finishes
+    entry = {}
+    if any(region["kind"] in FIXED for region in regions):
+        entry["rotations"] = [0]                    # the map is not turned, so what the game never turns fits
+    if ambushes:
+        letters = {region.get("link"): challenge for (region, name) in named for challenge in ambushes
+                   if challenge["id"] == name and region.get("link") not in opened}
+        for letter, challenge in letters.items():
+            where, asset = _gates(named, letter) if letter else ([], None)
+            if where:                               # shut until the ambush is beaten; a trap is open until it starts
+                trap = any(region["kind"] == "gate" and region.get("link") == letter and region.get("trap")
+                           for region in regions)
+                challenge["arena"]["gate"] = {"object": asset, "start-unlocked": trap, "regions": where}
+        out["challenges"] = out.get("challenges", []) + ambushes
+        entry["challenges"] = [challenge["id"] for challenge in ambushes]    # it only runs in a tile that lists it
+    if entry:
+        tiles = out.setdefault("tiles", [])
+        for tile_id in [t for stretch in out.get("stretches", []) for t in stretch.get("tiles", [])]:
+            mine = next((t for t in tiles if t.get("id") == tile_id), None)
+            if mine is None:
+                tiles.append(mine := {"id": tile_id})
+            mine.update({**entry, "challenges": mine.get("challenges", []) + entry["challenges"]} if ambushes else entry)
     return out

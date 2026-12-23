@@ -7,10 +7,13 @@ import argparse
 import base64
 import json
 import re
+import struct
 import sys
+import tempfile
 import threading
 import time
 import webbrowser
+import zipfile
 import zlib
 from array import array
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -19,6 +22,8 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 HERE = Path(__file__).resolve().parent
 FALLBACK_PACK = "squidcoast"
+MINECRAFT_PACK = "mooncorecaverns"      # its block pictures are the closest to plain Minecraft's (compared by colour)
+MOST_BUILDING = 256 << 20               # bytes of a schematic or structure file
 
 
 def load_json(path):
@@ -39,9 +44,13 @@ import edits  # noqa: E402
 import firstrun  # noqa: E402
 import layout  # noqa: E402
 import fixes  # noqa: E402
+import guide
 import objects
 import ownmap
 import maplook
+import mcblocks
+import mcmap
+import mcread
 import mymaps
 import myregions
 import missions  # noqa: E402
@@ -49,6 +58,7 @@ import mobmodels  # noqa: E402
 import myprefabs
 import placed  # noqa: E402
 import hud  # noqa: E402
+import importmap  # noqa: E402
 import travel  # noqa: E402
 import props  # noqa: E402
 import lighting
@@ -78,6 +88,14 @@ def made_piece(name, piece):
             "locked": False, "tags": "", "blocks": empty(sx * sy * sz + (sx * sy * sz + 1) // 2), **planes}
 
 
+def sent(raw):
+    """Bytes for the page, which unpacks them in inflate(). They only travel inside this PC, so just the large ones
+    are worth packing: "=" in front means they are sent as they are."""
+    if len(raw) < 1 << 16:
+        return "=" + base64.b64encode(raw).decode()
+    return base64.b64encode(zlib.compress(raw, 1)).decode()
+
+
 class Game:
     def __init__(self, content, project=None, mods=None):
         self.content = content
@@ -85,6 +103,9 @@ class Game:
         self.mods = mods                        # the game's ~mods folder, if there is one
         self.builds = self.project.path.parent.parent / "Builds"
         self.edit_lock = threading.Lock()
+        self.imports_dir = self.project.path.parent / "Imported"
+        self.brought = {file.lower(): label for label, one in importmap.imports(self.imports_dir).items()
+                        for file in one["files"]}       # files that came with an imported map -> its label
         self.lovika = content / "data" / "lovika"
         self.packs = content / "data" / "resourcepacks"
         self.namer = blocknames.Namer(self.packs)
@@ -103,6 +124,7 @@ class Game:
         self.prop_lists = {}    # (group, tile) -> the props in its shops' maps
         self.library = models.Library(content)
         self.library_lock = threading.Lock()     # the package reader is not thread safe
+        threading.Thread(target=self.library.index, daemon=True).start()       # ready before the first map is asked for
         self.pack_tables = {}
         for root in (self.lovika / "objectgroups", self.lovika / "objectgroup"):
             for path in sorted(root.rglob("objectgroup.json")) if root.is_dir() else []:
@@ -132,6 +154,25 @@ class Game:
             self.add_map(home)
         return {"group": home.name, "id": home.name}
 
+    def minecraft_packs(self):
+        """The packs of block pictures a map can use, as the game's levels spell them; the one most like Minecraft first."""
+        found = [name for low, name in self.pack_spelled.items() if (self.packs / low / "blocks.json").is_file()]
+        return sorted(found, key=lambda name: (name.lower() != MINECRAFT_PACK, name.lower()))
+
+    def from_minecraft(self, name, boxes, kit=False, pack=None, source="", **area):
+        """A new map of the user's own out of Minecraft blocks (see mcmap.make for `area`)."""
+        pack = next((p for p in self.minecraft_packs() if p.lower() == str(pack or "").lower()),
+                    mymaps.PACK if kit else self.minecraft_packs()[0])
+        table = self.pack_table(pack.lower())[1]
+        pictured = None if kit else {n for i, n in mcblocks.NAMES.items() if n in table}
+        made = mcmap.make(boxes, mcblocks.Blocks(pack, pictured, kit), "", **area)
+        with self.edit_lock:
+            home = mymaps.keep(self.maps_dir, name, made["tile"], made["regions"], pack,
+                               {"minecraft": {"from": source, "at": made["origin"], "kit": kit}})
+            self.add_map(home)
+        return {"group": home.name, "id": home.name, "size": made["tile"]["size"], "origin": made["origin"],
+                "notes": made["notes"], "changed": made["changed"], "reach": made["reach"], "pack": pack}
+
     def number_of(self, group):
         """The mission number of a map of the user's own: the one it was given before, else the lowest of ours that no
         other map has. It is kept in the map's map.json so it never changes."""
@@ -140,14 +181,21 @@ class Game:
         have = info.get("number")
         if isinstance(have, int) and ownmap.NEW_FIRST <= have <= ownmap.NEW_LAST:
             return have
-        taken = {load_json(self.maps_dir / other / "map.json").get("number") for other in self.mine if other != group}
-        number = next((n for n in range(ownmap.NEW_FIRST, ownmap.NEW_LAST + 1) if n not in taken), None)
-        if number is None:
-            raise ValueError(f"no mission numbers left: the game has room for {ownmap.NEW_LAST - ownmap.NEW_FIRST + 1} maps of your own")
+        number = self.free_number(group)
         info["number"] = number
         fresh = home / "map.tmp"
         fresh.write_text(json.dumps(info, indent=2), encoding="utf-8")
         fresh.replace(home / "map.json")
+        return number
+
+    def free_number(self, group=None):
+        """The lowest mission number of ours that no map of the user's own (but `group`) and no imported one has."""
+        taken = {load_json(self.maps_dir / other / "map.json").get("number") for other in self.mine if other != group}
+        for one in importmap.imports(self.imports_dir).values():
+            taken.update(one["numbers"].values())
+        number = next((n for n in range(ownmap.NEW_FIRST, ownmap.NEW_LAST + 1) if n not in taken), None)
+        if number is None:
+            raise ValueError(f"Custom Realms is full: it holds {ownmap.NEW_LAST - ownmap.NEW_FIRST + 1} maps")
         return number
 
     def sky_of(self, group):
@@ -165,7 +213,7 @@ class Game:
         given `picture` ({"dxt": the picture's blocks in base64, "preview": a small jpeg as a data address}, or
         {"clear": true}), keep that."""
         if group not in self.mine:
-            return {"problem": "only a map of your own has a look of its own"}
+            return {"problem": "only your own maps have a name, story and picture"}
         home = self.maps_dir / group
         with self.edit_lock:
             info = load_json(home / "map.json")
@@ -196,7 +244,7 @@ class Game:
                         head, _, shown = str(picture.get("preview", "")).partition(",")
                         preview = base64.b64decode(shown, validate=True)
                     except ValueError as error:
-                        return {"problem": f"that picture can't be used: {error}"}
+                        return {"problem": f"that picture can't be used ({error})"}
                     if head != "data:image/jpeg;base64" or not 0 < len(preview) < 1 << 20:
                         return {"problem": "that picture's preview can't be used"}
                     (home / "picture.dxt1").write_bytes(pixels)
@@ -214,7 +262,7 @@ class Game:
     def regions(self, group, made=None):
         """The regions made for a map of the user's own; given a list, keep that first."""
         if group not in self.mine:
-            return {"problem": "regions can be made on maps of your own"}
+            return {"problem": "regions only work on your own maps"}
         home, types = self.maps_dir / group, missions.mob_types(self)
         if made is not None:
             size = self.read(self.groups[group])["objects"][0]["size"]
@@ -223,7 +271,30 @@ class Game:
                     myregions.save(home, myregions.clean(made, size, types))
             except (ValueError, KeyError, TypeError, AttributeError) as error:
                 return {"problem": str(error)}
-        return {"regions": myregions.load(home), "types": types}
+        return {"regions": myregions.load(home), "types": types, "looks": myregions.looks()}
+
+    def look_models(self, assets):
+        """The models of gates, levers and the like, to show them where they are placed: {blueprint: its parts, or
+        None for one the game does not have}."""
+        known, out = myregions.blueprints(), {}
+        for asset in set(assets) & known:
+            parts = placed.blueprint(self.library, asset, self.library_lock)
+            out[asset] = self.model_list(None, None, {}, {}, parts) if parts else None
+        return {"models": out}
+
+    def imported(self, path):
+        """The import a game file came with, or None."""
+        return (self.brought.get(path.relative_to(self.content).as_posix().lower())
+                if self.brought and path.is_relative_to(self.content) else None)
+
+    def levels(self):
+        """Every level file: the game's own first, so that an imported one never speaks for a game map."""
+        return sorted((self.lovika / "levels").glob("*.json"), key=lambda path: (bool(self.imported(path)), path))
+
+    def import_list(self):
+        return {"imports": [{"label": label, "from": one["from"],
+                             "levels": [Path(f).stem for f in one["files"] if f.lower().startswith(importmap.LEVELS)]}
+                            for label, one in importmap.imports(self.imports_dir).items()]}
 
     def level_path(self, name):
         """A level's file: the game's, or that of a map of the user's own."""
@@ -242,11 +313,12 @@ class Game:
 
     def find_group_packs(self):
         """A level lists both its object groups and its texture pack."""
-        found = {}
-        for level in sorted((self.lovika / "levels").glob("*.json")):
+        found, self.pack_spelled = {}, {}
+        for level in self.levels():
             try:
-                doc = load_json(level)
+                doc = self.cache[level] = load_json(level)
                 pack = doc["resource-packs"][0].lower()
+                self.pack_spelled.setdefault(pack, doc["resource-packs"][0])
                 for group in doc.get("object-groups", []):
                     found.setdefault(group.lower().removesuffix("/objectgroup"), pack)
             except Exception as e:
@@ -269,7 +341,8 @@ class Game:
             try:
                 for tile in self.read(path)["objects"]:
                     out.append({"group": group, "id": tile["id"], "size": tile.get("size"),
-                                **({"name": self.mine[group]} if group in self.mine else {})})
+                                **({"name": self.mine[group]} if group in self.mine else {}),
+                                **({"imported": label} if (label := self.imported(path)) else {})})
             except Exception as e:
                 self.problems.append(f"{group}: {e}")
         return {"tiles": out, "problems": self.problems}
@@ -500,7 +573,9 @@ class Game:
         if group in self.mine:
             return group, self.read(self.level_path(group))
         best, score = None, 0
-        for path in sorted((self.lovika / "levels").glob("*.json")):
+        for path in self.levels():
+            if best and self.imported(path):            # a game map goes by the game's level
+                break
             try:
                 doc = self.read(path)
                 uses = {g.lower().removesuffix("/objectgroup") for g in doc.get("object-groups", [])}
@@ -519,7 +594,8 @@ class Game:
             return [(group, self.read(self.level_path(group)))]
         found = []
         for path in sorted((self.lovika / "levels").glob("*.json"),
-                           key=lambda p: (p.stem.lower() != group.lower(), p.stem.lower().startswith("hm_"), p.stem.lower())):
+                           key=lambda p: (bool(self.imported(p)), p.stem.lower() != group.lower(),
+                                          p.stem.lower().startswith("hm_"), p.stem.lower())):
             try:
                 doc = self.read(path)
                 if group.lower() in {g.lower().removesuffix("/objectgroup") for g in doc.get("object-groups", [])}:
@@ -589,9 +665,7 @@ class Game:
             data = array(kind, values)
             if sys.byteorder == "big":
                 data.byteswap()
-            return base64.b64encode(zlib.compress(data.tobytes(), 1)).decode()
-        def squeezed(data):
-            return base64.b64encode(zlib.compress(bytes(data), 1)).decode()
+            return sent(data.tobytes())
         out = []
         with self.library_lock:
             parts = self.library.scene(piece, group) if parts is None else parts
@@ -617,7 +691,7 @@ class Game:
                         animations[key] = {**found, "matrices": packed("f", found["matrices"])}
                     motion = {"animation": key, "once": motion["once"], "place": motion["place"],
                               "positions": packed("f", motion["positions"]),
-                              "bones": squeezed(motion["bones"]), "weights": squeezed(motion["weights"])}
+                              "bones": sent(motion["bones"]), "weights": sent(motion["weights"])}
                 out.append({"actor": part.get("actor"), "copy": part.get("copy"), "name": part["name"], "texture": part["texture"], "glow": part["glow"], "motion": motion,
                             "effect": part["effect"], "shine": part.get("shine"), "flow": part.get("flow"),
                             "frames": part["frames"], "positions": packed("f", part["positions"]),
@@ -683,12 +757,16 @@ class Game:
                                             for e in prop_group.get("props", []))
                 owners, used = {}, set()
                 for name, path in self.groups.items():
+                    if name != group and self.imported(path):       # nobody else's map has an imported one's pieces
+                        continue
                     try:
                         for piece in self.read(path)["objects"]:
                             owners.setdefault(piece["id"], []).append((name, piece))
                     except Exception:
                         continue
-                for path in sorted((self.lovika / "levels").glob("*.json")):
+                for path in self.levels():
+                    if self.imported(path):
+                        break
                     try:
                         for prop_group in self.read(path).get("prop-groups", []):
                             used.update(named(prop_group))
@@ -719,12 +797,11 @@ class Game:
     def pack_blocks(self, source, used):
         """A tile's or piece's blocks for the viewer. Adds the kinds of block in it to "used"."""
         ids, data = self.decode(source)
-        used.update((b, (data[i >> 1] >> (0 if i & 1 else 4)) & 15) for i, b in enumerate(ids) if b)
+        used.update(kind for kind in set(zip(ids, edits.unpack_values(data, len(ids)))) if kind[0])
         empty = not any(ids)
         if sys.byteorder == "big":
             ids.byteswap()
-        return {"ids": base64.b64encode(zlib.compress(ids.tobytes(), 1)).decode(),     # little-endian
-                "data": base64.b64encode(zlib.compress(data, 1)).decode(), "empty": empty}
+        return {"ids": sent(ids.tobytes()), "data": sent(data), "empty": empty}        # little-endian
 
     def sky(self, group, tile_id):
         pack = self.group_pack.get(group.lower(), FALLBACK_PACK)
@@ -752,7 +829,7 @@ class Game:
         """Everything the viewer needs to draw a piece from another map inside this tile."""
         found = self.piece_at(key)
         if not found:
-            return {"problem": "there is no such piece"}
+            return {"problem": "that piece doesn't exist"}
         pack = self.group_pack.get(group.lower(), FALLBACK_PACK)
         used, animations, systems = set(), {}, {}
         area = self.piece_area(self.sky(group, tile_id), found, used, animations, systems)
@@ -794,7 +871,7 @@ class Game:
                     start = self.landing(original, things[of], near)
                 spot = edits.free_spot(original, things, moves, copies, of, start)
                 if not spot:
-                    return {"problem": "there is no room for it in this map"}
+                    return {"problem": "there is no room for it here"}
                 added = f"copy:{1 + max((int(key.split(':')[1]) for key in copies), default=0)}"
                 copies[added] = {"of": of, "pos": spot}
                 kind = things[of]["kind"]
@@ -843,7 +920,7 @@ class Game:
             middle = [x + int((was_width - width) / 2), y, z + int((was_depth - depth) / 2)]
             spot = edits.free_spot(tile, things, moves, others, new, middle)
             if not spot:
-                return "there is no room to turn it in this map"
+                return "there is no room to turn it here"
             others[name] = {"of": new, "pos": spot}
         copies.update(others)
         return edits.check(tile, things, moves, copies)
@@ -859,20 +936,19 @@ class Game:
         level = level if level is not None else sy // 2
         return [x, min(sy - py + lift, max(lift, level)), z]
 
-    def build(self, own=None, door=None, replace=False):
+    def build(self, own=None, door=None, replace=False, brought=None, keep_id=True):
         """Pack every edited level file into one mod, and put a copy in the game's ~mods folder.
 
         Given a level's name as `own`, pack only that level, as a map of its own beside the real one, or with
-        `replace` in the place of the mission named by `door`.
+        `replace` in the place of the mission named by `door`. Given an import's label as `brought`, pack that import
+        with its changes (see pack_import).
         """
         if own in self.mine and not myregions.has_start(self.maps_dir / own):
-            return {"problem": "this map has no Player start region, so players would have nowhere to appear. "
-                               "Make Region, choose Player start, and put it where they should begin"}
+            return {"problem": "this map has no Player start. Add one with Make Region"}
         if own in self.mine and not myregions.has_door(self.maps_dir / own):
-            return {"problem": "this map has no Exit door region, and the game sends players back to camp from a map "
-                               "without a door. Make Region, choose Exit door, and put it in the opening of the wall"}
+            return {"problem": "this map has no Exit door. Add one with Make Region, in the opening of a wall"}
         with self.edit_lock:
-            files, count = {}, 0
+            files, count, left_out = {}, 0, set()
             source, uses, changed = None, None, {}      # for a map of its own
             if own:
                 source = self.level_path(own)
@@ -888,6 +964,10 @@ class Game:
                 if name == own and name in self.mine:       # a map of the user's own is packed even untouched
                     wanted = [tile["id"] for tile in self.read(path)["objects"]]
                 if not wanted or (own and name.lower() not in uses) or (name in self.mine and name != own):
+                    continue
+                if self.imported(path) != brought:          # someone else's map: it never goes into a mod of yours
+                    if self.imported(path):
+                        left_out.add(self.imported(path))
                     continue
                 document = dict(self.read(path))
                 document["objects"] = list(document["objects"])
@@ -927,14 +1007,20 @@ class Game:
                     if copies:
                         found = (own, self.read(source)) if own else self.level_for(name, tile["id"])
                         if not found:
-                            return {"problem": f"{tile['id']}: no level file places its shops"}
+                            return {"problem": f"{tile['id']} isn't part of a mission, so shops can't be added to it"}
                         file = self.level_path(found[0])
                         levels[file] = edits.extend_level(levels.get(file, found[1]), tile["id"], things, copies)
                 document["objects"] = [o for o in document["objects"] if o["id"] not in models.MADE]
                 packed(path, document)
                 changed[name.lower()] = self.inside_pak(path)
             for name, saved in self.project.missions.items():
+                if name.partition("#")[0] not in missions.names(self):     # its map was imported, and is gone again
+                    continue
                 file = missions.path(self, name)
+                if self.imported(file) != brought:
+                    if self.imported(file):
+                        left_out.add(self.imported(file))
+                    continue
                 if own and file.stem.lower() != own:
                     continue
                 levels[file] = missions.apply(levels.get(file) or self.read(file), saved)
@@ -942,11 +1028,15 @@ class Game:
             if own in self.mine and (made := myregions.load(self.maps_dir / own)):
                 levels[source] = myregions.level(levels.get(source) or self.read(source), made)
                 count += len(made)
+            else:
+                made = []
+            if brought:
+                return self.pack_import(brought, files, levels, count, keep_id)
             for file, document in levels.items():
                 packed(file, document)
             if not count and own not in self.mine:
-                return {"problem": "nothing has been changed yet" if not own else
-                        f"nothing has been changed in {source.stem}'s map yet"}
+                return {"problem": "only imported maps have changes. Open one and press \"Build as its own map\""
+                        if left_out else "there are no changes to build yet"}
             beside = bool(own) and not replace          # packed under a name of its own, beside the real level
             if own:
                 files = ownmap.repack(files, self.inside_pak(source), levels.get(source) or self.read(source), changed,
@@ -962,7 +1052,10 @@ class Game:
                                                      level=ownmap.level_name(own) if beside else None,
                                                      number=self.number_of(own) if beside else None)
                 except (ValueError, OSError) as error:
-                    return {"problem": f"the map's name and picture: {plain(error)}"}
+                    return {"problem": f"the map's name and picture could not be used. {plain(error)}"}
+                if myregions.needs_words(made):         # objectives the game has no words for
+                    table = self.content / myregions.TABLE
+                    looks[f"Dungeons/Content/{myregions.TABLE}"] = myregions.words(table.read_bytes())
                 files.update(looks)
             name = ownmap.pak_name(own) if beside else edits.PAK_NAME
             if beside:                                  # what the Mod Manager reads to list the map's diamond
@@ -976,14 +1069,15 @@ class Game:
             edits.write_pak(built, files)
             installed = None
             dll = False
-            notes = []
+            notes = [f"Imported maps ({', '.join(sorted(left_out))}) are not included. Open one and press "
+                     "\"Build as its own map\"."] if left_out and not own else []
             if own in self.mine:
-                if not any(region["kind"] == "finish" for region in myregions.load(self.maps_dir / own)):
-                    notes.append("This map has no end point, so it can only be left through the menu. "
-                                 "Make Region, type End point, puts one where you want it.")
+                notes += myregions.notes(made)
+                if not any(region["kind"] in ("finish", "exitgate") for region in made):
+                    notes.append("This map has no end, so players can only leave through the menu. "
+                                 "Add an End point or an Exit gate.")
                 if beside and maplook.trial_lines(load_json(self.maps_dir / own / "map.json").get("trial")):
-                    notes.append("Reward and modifiers are not applied to a map in Custom Realms (it pays a random "
-                                 "normal reward); they work when the map stands in for Creeper Woods (Build mod).")
+                    notes.append("Rewards and modifiers only work with \"Build mod\".")
             if self.mods:
                 try:
                     self.mods.mkdir(exist_ok=True)
@@ -1014,19 +1108,84 @@ class Game:
                         else:
                             ownmap.remove_script(folder)
                             if trial:
-                                notes.append("The reward and modifiers need UE4SS in the game, so they were left out.")
+                                notes.append("Rewards and modifiers need UE4SS, so they were left out.")
                         if folder:
                             ownmap.remove_realms(folder.parent)
                 except PermissionError:
-                    return {"problem": "the game is using the old mod file: close the game and build again"}
+                    return {"problem": "the game is still using this mod. Close the game and build again"}
         shared = sum(not f.startswith(ownmap.LOVIKA) and f not in looks for f in files) if own else 0
         return {"built": str(built), "installed": installed, "moves": count, "files": sorted(files),
                 "mission": door, "shared": shared, "text_from": text_from, "dll": dll, "notes": notes}
 
+    def pack_import(self, label, files, levels, count, keep_id=True):
+        """An imported map in the game, under mission numbers of its own (one for each level in it), as a pak of its own.
+
+        files, levels: the user's changes to it, from build(). keep_id: leave each level the "id" it came with. The game
+        finds a map's chests and objects by it, and takes no id it doesn't know; without one a level borrows only a sky.
+        """
+        if not (self.imports_dir / f"{label}.pak").is_file():
+            return {"problem": "this map comes from an older version. Import its file again, then build"}
+        if not self.mods:
+            return {"problem": "the game folder wasn't found"}
+        if not ownmap.script_folder(self.mods):
+            return {"problem": NEEDS_UE4SS}
+        one = importmap.imports(self.imports_dir)[label]
+        stems = [Path(f).stem for f in one["files"] if f.lower().startswith(importmap.LEVELS)]
+        for stem in stems:                                  # kept, so that a map never changes number
+            if stem not in one["numbers"]:
+                one["numbers"][stem] = self.free_number()
+                importmap.save(self.imports_dir, label, one)
+        out = {f"Dungeons/Content/{inside}": data
+               for inside, data in importmap.game_files(self.content, label, self.imports_dir).items()}
+        by_lower = {inside.lower(): inside for inside in out}
+        for inside, data in files.items():                  # with the user's changes over it
+            out.pop(by_lower.get(inside.lower()), None)
+            out[inside] = data
+        tables, words = importmap.texts(self.content, label, self.imports_dir)
+        out.update({f"Dungeons/Content/{inside}": data for inside, data in tables.items()})
+        maps, notes = [], []
+        for stem in stems:
+            path = self.level_path(stem)
+            document = {**(levels.get(path) or self.read(path))}
+            sky = str(document.get("ambience-level-id") or document.get("id") or "").lower()
+            sky = sky if sky in ownmap.MISSIONS else mymaps.DEFAULT_SKY
+            if keep_id and str(document.get("id") or "").lower() in ownmap.MISSIONS:
+                document.setdefault("play-intro", False)    # or the mission it is named for shows its opening film
+            else:
+                document = ownmap.no_id(document, sky)
+            slug, number, title = importmap.level_slug(stem), one["numbers"][stem], importmap.title_of(stem)
+            out[ownmap.level_path(slug)] = json.dumps(document, separators=(",", ":")).encode()
+            out[f"{ownmap.MANIFEST}{ownmap.level_name(slug)}.json"] = ownmap.manifest(slug, title, number, None, {"name": title})
+            words.update(maplook.own_words({"name": title}, ownmap.level_name(slug), number))
+            maps.append({"slug": slug, "number": number, "name": title})
+        try:
+            stock, _ = maplook.current_text(self.content, None, maplook.LOCRES)
+            spaces = {space.lower(): space for space in maplook.spaces(stock)}     # the files spell some another way
+            out[f"Dungeons/Content/{maplook.LOCRES}"] = maplook.add_keys(
+                stock, {(spaces[table.lower()], key): text for (table, key), text in words.items() if table.lower() in spaces})
+        except (ValueError, OSError) as error:
+            notes.append(f"Its objectives may show no text. {plain(error)}")
+        name = ownmap.pak_name(f"imported_{label}")
+        built = self.builds / name
+        edits.write_pak(built, out)
+        folder, dll = ownmap.script_folder(self.mods), False
+        try:
+            self.mods.mkdir(exist_ok=True)
+            self.take_pak(name)
+            (self.mods / name).write_bytes(built.read_bytes())
+            ownmap.install_script(folder, maps[0]["number"], maps[0]["slug"])
+            for each in maps:
+                dll = ownmap.install_realms(folder.parent, each["name"], each["number"], each["slug"],
+                                            words={"name": each["name"]}) or dll
+        except PermissionError:
+            return {"problem": "the game is still using this map. Close the game and build again"}
+        return {"built": str(built), "installed": str(self.mods / name), "moves": count, "files": sorted(out),
+                "maps": maps, "keptId": keep_id, "dll": dll, "notes": notes}
+
     def build_in_place(self, group):
         """Build a map of the user's own where Creeper Woods is. Unlike build_own it needs no UE4SS."""
         if group not in self.mine:
-            return {"problem": "only a map of your own can stand in for a mission"}
+            return {"problem": "only your own maps can replace a mission"}
         return self.build(own=group, door=mymaps.LOOKS_LIKE, replace=True)
 
     def designer_paks(self):
@@ -1051,13 +1210,14 @@ class Game:
         elif name not in ownmap.MISSIONS:
             found = self.level_for(group, tile_id)
             name = found[0].lower() if found else ""
+        if label := self.imported(self.groups[group]) or self.imported(self.level_path(name)):
+            return self.build(brought=label)
         if name not in ownmap.MISSIONS and name not in self.mine:
-            return {"problem": "this map isn't part of a mission of its own: open one from a mission first"}
+            return {"problem": "this map isn't part of a mission. Open one that is"}
         if not self.mods:
             return {"problem": "the game folder wasn't found"}
         if not ownmap.script_folder(self.mods):
-            return {"problem": "a map of its own needs UE4SS in the game: install it (the Dungeons Mod Manager "
-                               "can), then build again"}
+            return {"problem": NEEDS_UE4SS}
         return self.build(own=name, door=mymaps.LOOKS_LIKE if name in self.mine else name)
 
     def unbuild(self):
@@ -1080,8 +1240,8 @@ class Game:
                 except PermissionError:
                     stuck.append(what)
         if stuck:
-            return {"problem": "the game is using " + ", ".join(stuck) + ": close the game and press this again"
-                               + (f" (already taken out: {', '.join(removed)})" if removed else "")}
+            return {"problem": "the game is still using " + ", ".join(stuck) + ". Close the game and try again"
+                               + (f". Removed so far: {', '.join(removed)}" if removed else "")}
         return {"removed": ", ".join(removed) or None}
 
     def placements(self, group, tile_id, tile, animations, systems, chests):
@@ -1143,7 +1303,7 @@ class Game:
                     n = int(key[5:])
                     region = original["regions"][n]
                     if not missions.spot_allowed(self, found[1], tile_id, region):
-                        raise ValueError("this spot can't be given a mob of its own")
+                        raise ValueError("mobs can't be set at this spot")
                     mob = (choice or {}).get("mob")
                     if mob and mob not in missions.mob_types(self):
                         raise ValueError(f"no mob called {mob}")
@@ -1198,8 +1358,8 @@ class Game:
             moved, copies = {}, {}
         edited = self.project.blocks(group, tile_id)
         spots = self.project.spots(group, tile_id)
-        tile = edits.spotted(edits.set_blocks(edits.apply(original, things, moved, copies), edited,
-                                              self.names.get), spots)
+        tile = edits.spotted(edits.set_blocks(edits.apply(original, things, moved, copies, 1), edited,
+                                              self.names.get, 1), spots)
         used = set()
 
         blocks = self.pack_blocks(tile, used)
@@ -1253,20 +1413,26 @@ class Game:
         }
 
 
+NEEDS_UE4SS = "this needs UE4SS in the game. The Dungeons Mod Manager can install it"
+
+
 def plain(error):
-    """What went wrong, in words for whoever is using the kit. The console keeps the technical line."""
+    """What went wrong, in words for whoever is using the Designer. The console keeps the technical line."""
     if isinstance(error, FileNotFoundError) and error.filename:
-        return (f"A file is missing: {error.filename}. If it is one of the game's, unpack again from "
+        return (f"A file is missing: {error.filename}. If it is one of the game's, unpack them again in "
                 "Settings > Game files and folders.")
     if isinstance(error, PermissionError) and error.filename:
-        return f"Windows would not let the kit use {error.filename}. Close the game and anything else using it."
+        return f"Windows is blocking {error.filename}. Close the game and anything else using it."
     if isinstance(error, OSError) and error.errno == 28:
         return "The disk is full."
-    return f"Something went wrong ({type(error).__name__}: {error}). The kit's window has the details."
+    return f"Something went wrong ({type(error).__name__}: {error}). The Designer's window has the details."
 
 
 class Handler(BaseHTTPRequestHandler):
     game = None
+    importing = threading.Lock()
+    protocol_version = "HTTP/1.1"               # the page asks for hundreds of pictures: over a few open connections
+    disable_nagle_algorithm = True              # an answer goes out at once, not when the next one fills it up
 
     def send(self, body, kind="application/json", status=200):
         if not isinstance(body, bytes):
@@ -1284,10 +1450,19 @@ class Handler(BaseHTTPRequestHandler):
         host = self.headers.get("Host", "")
         origin = self.headers.get("Origin")
         if (host.split(":")[0] not in ("127.0.0.1", "localhost") or (origin and origin != f"http://{host}")
-                or self.headers.get("Content-Type", "").split(";")[0] != "application/json"):
+                or self.headers.get("Content-Type", "").split(";")[0] != (
+                    "application/octet-stream" if self.path.startswith(("/api/import?", "/api/minecraftfile?"))
+                    else "application/json")):
+            self.close_connection = True                     # what it sent has not been read
             return self.send({"error": "not allowed"}, status=403)
         try:
-            body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 8 << 20)) or b"{}")
+            length = int(self.headers.get("Content-Length", 0))
+            if self.path.startswith("/api/import?"):
+                return self.send(self.take_import(length))
+            if self.path.startswith("/api/minecraftfile?"):
+                return self.send(self.take_building(length))
+            self.close_connection = self.close_connection or length > 8 << 20
+            body = json.loads(self.rfile.read(min(length, 8 << 20)) or b"{}")
             if self.path == "/api/setup":
                 return self.send(self.first_run.start(*(str(body.get(k, "")) for k in ("game", "key", "into", "have"))))
             if self.path == "/api/edit":
@@ -1325,10 +1500,20 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(self.game.build_in_place(body["own"]) if body.get("own") else self.game.build())
             if self.path == "/api/regions":          # the regions made for a map of the user's own
                 return self.send(self.game.regions(body["group"], body.get("regions")))
+            if self.path == "/api/lookmodels":       # what gates, levers and the like look like
+                return self.send(self.game.look_models(body["assets"]))
             if self.path == "/api/look":             # a map of the user's own: its words and loading picture
                 return self.send(self.game.look(body["group"], body.get("look"), body.get("picture"), body.get("trial")))
             if self.path == "/api/newmap":
                 return self.send(self.game.new_map(body.get("name", ""), body.get("size") or mymaps.SIZE))
+            if self.path == "/api/minecraft":
+                return self.send(self.take_world(body))
+            if self.path == "/api/playimport":
+                if str(body["label"]) not in importmap.imports(self.game.imports_dir):
+                    return self.send({"problem": "that map isn't imported any more"})
+                return self.send(self.game.build(brought=str(body["label"]), keep_id=bool(body.get("keepId", True))))
+            if self.path == "/api/unimport":
+                return self.send(self.drop_import(str(body["label"])))
             if self.path == "/api/buildown":
                 return self.send(self.game.build_own(body["group"], body["id"], body.get("mission")))
             if self.path == "/api/unbuild":
@@ -1337,6 +1522,98 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:
             print(f"error for {self.path}: {type(e).__name__}: {e}")
             return self.send({"error": plain(e)}, status=500)
+
+    def take_world(self, body):
+        """Part of a Minecraft world as a new map."""
+        world = mcread.world_info(Path(str(body.get("world", ""))))
+        if not world or world["problem"]:
+            return {"problem": world["problem"] if world else "that isn't a Minecraft world. Choose the folder with level.dat in it"}
+        try:
+            whole = [int(v) for v in (*body["from"], *body["to"])]
+            low, high = (None if body.get(k) in (None, "") else int(body[k]) for k in ("low", "high"))
+        except (KeyError, TypeError, ValueError):
+            return {"problem": "the corners must be whole numbers"}
+        first = min(whole[0], whole[2]), min(whole[1], whole[3])
+        last = max(whole[0], whole[2]), max(whole[1], whole[3])
+        if max(b - a for a, b in zip(first, last)) >= mymaps.MAX_SIDE:
+            return {"problem": f"a map can be at most {mymaps.MAX_SIDE} blocks long and wide"}
+        place = body.get("place") if body.get("place") in world["places"] else world["places"][0]
+        at, kit = world["player"], bool(body.get("kit"))
+        near = at[:3] if at and at[3] == place and first[0] <= at[0] <= last[0] and first[1] <= at[2] <= last[1] else None
+        try:
+            boxes, missing, marks = mcread.read_world(Path(world["folder"]), first, last, place)
+            made = self.game.from_minecraft(body.get("name", ""), boxes, kit, body.get("pack"), world["name"], first=first,
+                                            last=last, low=low, high=high, near=near, marks=marks if kit else ())
+        except ValueError as error:
+            return {"problem": str(error)}
+        if missing:
+            made["notes"].append(f"{missing} chunks were never generated in Minecraft, so they are empty.")
+        return made
+
+    def take_building(self, length):
+        """A schematic or structure file, sent by the page as it is, as a new map."""
+        asked = {key: values[0] for key, values in parse_qs(urlparse(self.path).query).items()}
+        file = asked.get("file", "")
+        self.close_connection = True                        # until all of it has been read
+        if length > MOST_BUILDING:
+            return {"problem": f"{file} is too big"}
+        data = bytearray()
+        while len(data) < length and (chunk := self.rfile.read(min(length - len(data), 1 << 20))):
+            data += chunk
+        if len(data) < length:
+            return {"problem": f"{file} did not arrive in full. Try again"}
+        self.close_connection = False
+        try:
+            return self.game.from_minecraft(asked.get("name", ""), mcread.read_file(file, bytes(data)),
+                                            asked.get("kit") == "1", asked.get("pack"), file)
+        except ValueError as error:
+            return {"problem": str(error)}
+
+    def take_import(self, length):
+        """An old map's .pak or .zip, sent by the page as it is: read into the game files, and the lists made again."""
+        name = parse_qs(urlparse(self.path).query).get("name", ["map.pak"])[0]
+        self.close_connection = True                        # until all of it has been read
+        if length > importmap.MOST:
+            return {"problem": f"{name} is too big"}
+        with tempfile.TemporaryDirectory() as temp:
+            file, left = Path(temp) / "sent", length
+            with open(file, "wb") as out:
+                while left and (chunk := self.rfile.read(min(left, 1 << 20))):
+                    out.write(chunk)
+                    left -= len(chunk)
+            if left:
+                return {"problem": f"{name} did not arrive in full. Try again"}
+            self.close_connection = False
+            with self.importing:
+                game = self.game
+                try:
+                    done, problems = importmap.bring(file, name, game.content, game.imports_dir)
+                except (ValueError, KeyError, IndexError, zipfile.BadZipFile, struct.error, zlib.error) as error:
+                    print(f"import of {name}: {type(error).__name__}: {error}")
+                    return {"problem": str(error) if type(error) is ValueError else f"{name} is damaged, or not a map"}
+                if done:
+                    self.first_run.ready(game.content, game.mods)
+        made = [{"label": one["label"], "from": one["from"], "again": one["again"], "kept": len(one["kept"]),
+                 "levels": [Path(f).stem for f in one["made"] if f.lower().startswith(importmap.LEVELS)]} for one in done]
+        return {"made": made, "problems": problems, **({} if made else {"problem": "; ".join(problems)})}
+
+    def drop_import(self, label):
+        with self.importing:
+            game = self.game
+            if label not in importmap.imports(game.imports_dir):
+                return {"problem": "that map isn't imported any more"}
+            numbers = importmap.imports(game.imports_dir)[label]["numbers"]
+            if game.mods and numbers:                       # out of the game too, if it was put there
+                try:
+                    game.take_pak(ownmap.pak_name(f"imported_{label}"))
+                    if folder := ownmap.script_folder(game.mods):
+                        for stem in numbers:
+                            ownmap.remove_realms(folder.parent, importmap.level_slug(stem))
+                except PermissionError:
+                    return {"problem": "the game is still using it. Close the game first"}
+            gone = importmap.remove(game.content, label, game.imports_dir)
+            self.first_run.ready(game.content, game.mods)
+        return {"removed": len(gone)}
 
     def do_GET(self):
         # Only answer to this PC's own name, so another web page can't read through us.
@@ -1349,6 +1626,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send((HERE / "web" / "setup.html").read_bytes(), "text/html; charset=utf-8")
             if url.path == "/api/setup/status":
                 return self.send(self.first_run.status())
+            if url.path == "/guide":
+                return self.send(guide.page(HERE / "web" / "guide.md").encode(), "text/html; charset=utf-8")
             if url.path in ("/", "/index.html"):
                 return self.send((HERE / "web" / "index.html").read_bytes(), "text/html; charset=utf-8")
             if url.path in ("/viewer.js", "/blocks.js", "/select.js", "/missions.js", "/wholemap.js", "/ingame.js", "/regions.js", "/grade.js", "/post.js", "/dxt1.js", "/look.js"):
@@ -1356,6 +1635,13 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/missions":
                 return self.send({"missions": [each for name in missions.names(self.game)
                                                for each in (name, *layout.areas(self.game, name))]})
+            if url.path == "/api/minecraft":                # the worlds on this PC, or the one in a given folder
+                if query.get("folder"):
+                    world = mcread.world_info(Path(query["folder"].strip().strip('"')))
+                    return self.send({"worlds": [world] if world else []})
+                return self.send({"worlds": mcread.worlds(), "packs": self.game.minecraft_packs(), "kitPack": mymaps.PACK})
+            if url.path == "/api/imports":
+                return self.send(self.game.import_list())
             if url.path == "/api/layout":
                 return self.send(layout.chain(self.game, query["name"]))
             if url.path == "/api/tiles":
@@ -1425,11 +1711,10 @@ def make_server(argv=None):
     try:
         server = Server(("127.0.0.1", args.port), Handler)
     except OSError:
-        sys.exit(f"The viewer is already open (port {args.port} is in use).\nClose its other window first, "
-                 "or it would go on answering with the old version.")
+        sys.exit(f"Dungeons Designer is already open (port {args.port} is in use).\nClose the other window first.")
     address = f"http://127.0.0.1:{args.port}/"
     found = f"{len(Handler.game.groups)} object groups found" if Handler.game else "First run: set up in the browser"
-    print(f"{found}. Viewer at {address}  (close this window to stop)")
+    print(f"Dungeons Designer: {address}  (close this window to stop)\n{found}.")
     return server, address, args.open
 
 

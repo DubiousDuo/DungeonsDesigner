@@ -31,12 +31,14 @@ def mob_types(game):
     if not getattr(game, "all_mobs", None):
         found = set()
         for name in names(game):
+            if game.imported(path(game, name)):             # it may ask for mobs the game does not have
+                continue
             try:
                 for group in game.read(path(game, name)).get("mob-groups", []):
                     found.update(t["type"] for t in group.get("types", []) if t.get("type") and t.get("max") != 0)
             except Exception:
                 pass        # already reported when the maps were listed
-        game.all_mobs = sorted(found, key=str.lower)
+        game.all_mobs = sorted(found, key=lambda name: (name.lower(), name))     # some are written two ways: always the same one
     return game.all_mobs
 
 
@@ -259,6 +261,5 @@ def here(game, level_name, tile_id, tile, spots, saved, number):
                        "chosen": spots.get(str(number), {}).get("mob"),
                        "count": spots.get(str(number), {}).get("count", 1), "wide": edits.wide(region)}
     elif region.get("type") == "loot" and not out["rewards"]:
-        out["note"] = ("A chance chest: the game decides while you play whether one appears and which kind. "
-                       "The map only marks where. You can move the spot.")
+        out["note"] = "The game decides whether a chest appears here, and which kind. You can move the spot."
     return out

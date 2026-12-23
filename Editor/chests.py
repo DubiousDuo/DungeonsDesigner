@@ -37,7 +37,7 @@ def donor(game, class_name):
     found = game.__dict__.setdefault("chest_donors", {})
     if class_name not in found:
         for file in sorted(game.content.rglob("*.umap")):
-            if class_name.encode() not in file.read_bytes():
+            if game.imported(file) or class_name.encode() not in file.read_bytes():
                 continue
             data = joined(file)
             pkg = models.Package.from_bytes(data)

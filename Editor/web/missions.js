@@ -166,7 +166,7 @@ function drawHere(data, ask) {
     out.push(usual);
   }
   if (data.note) out.push(el('p', data.note));
-  if (number !== null && out.length === 1) out.push(el('p', 'Nothing about mobs or chests can be set at this spot.'));
+  if (number !== null && out.length === 1) out.push(el('p', 'No mobs or chests to set here.'));
   box.replaceChildren(...out);
 }
 
@@ -198,7 +198,7 @@ async function showChest(ask, key, wanted) {
     };
     const row = el('div', undefined, { className: 'chips' });
     row.append(el('span', chest.hidden ? 'This hidden chest is a:' : 'This chest is a:'), select);
-    $('here').replaceChildren(row, el('p', 'Copies of it change with it.'));
+    $('here').replaceChildren(row, el('p', 'All its copies change too.'));
   } catch (error) {
     $('here').replaceChildren(el('p', `Could not read the chest: ${error.message}`));
   }

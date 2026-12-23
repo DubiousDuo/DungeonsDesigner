@@ -7,6 +7,7 @@
   * { box-sizing: border-box; }
   body { margin: 0; height: 100vh; display: grid; grid-template-columns: 250px 1fr; grid-template-rows: 1fr 26px;
          background: #15161c; color: #d7d9e0; font: 13px system-ui, sans-serif; overflow: hidden; }
+  a { color: #8ab8ff; }
   aside { display: flex; flex-direction: column; border-right: 1px solid #2c2e39; min-height: 0; }
   aside input { margin: 8px; padding: 6px; background: #20222b; color: inherit; border: 1px solid #383b49; border-radius: 4px; }
   #list { overflow: hidden auto; flex: 1; scrollbar-color: #383b49 #15161c; }
@@ -56,9 +57,14 @@
   #regionTool { margin: 4px 0; border: 1px solid #7a5bc4; border-radius: 4px; padding: 4px 6px; }
   #regionTool[hidden] { display: none; }
   #regionTool p { margin: 4px 0; color: #9a9eac; }
+  #regionTool p.warn { color: #ffb454; }
+  #regionTool label { display: block; margin: 4px 0; }
+  #regionTool .chips label { display: inline; margin: 0; }
+  #regionTool input[type=checkbox] { width: auto; margin: 0 2px 0 0; }
   #regionTool .chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 2px 0 6px; }
   #regionTool select { width: 100%; }
   #regionTool input { width: 38px; margin-left: 2px; background: #262935; color: inherit; border: 1px solid #383b49; border-radius: 4px; }
+  #regionList { max-height: 190px; overflow-y: auto; }
   #regionList button.on { border-color: #fff; }
   #tools #here input { width: 58px; background: #262935; color: inherit; border: 1px solid #383b49; border-radius: 4px; }
   #here input:disabled { opacity: 0.5; }
@@ -83,7 +89,7 @@
   #tools #position label { flex: 1; min-width: 0; margin: 0; }
   #position input { width: 100%; background: #262935; color: inherit; border: 1px solid #383b49; border-radius: 4px; padding: 2px 4px; }
   #tools button:disabled { opacity: 0.4; cursor: default; }
-  #changes, #buildNote { margin-top: 4px; color: #9a9eac; overflow-wrap: anywhere; }
+  #changes, #buildNote { margin-top: 4px; color: #9a9eac; overflow-wrap: anywhere; white-space: pre-line; }
   #buildNote.bad { color: #ff8f8f; }
   #tools button { background: #262935; color: inherit; border: 1px solid #383b49; border-radius: 4px; padding: 3px 8px; cursor: pointer; }
   #tools button.on { background: #34508c; border-color: #5a7bc4; }
@@ -148,40 +154,77 @@
 </head>
 <body>
 <aside>
-  <button id="newMap" style="width:100%;margin-bottom:6px;background:#262935;color:inherit;border:1px solid #383b49;border-radius:4px;padding:5px;cursor:pointer;font:inherit;text-align:center">+ Create empty map…</button>
+  <button id="newMap" style="width:100%;margin-bottom:6px;background:#262935;color:inherit;border:1px solid #383b49;border-radius:4px;padding:5px;cursor:pointer;font:inherit;text-align:center">New map…</button>
+  <button id="importMap" style="width:100%;margin-bottom:6px;background:#262935;color:inherit;border:1px solid #383b49;border-radius:4px;padding:5px;cursor:pointer;font:inherit;text-align:center">Import a map…</button>
+  <button id="fromMinecraft" style="width:100%;margin-bottom:6px;background:#262935;color:inherit;border:1px solid #383b49;border-radius:4px;padding:5px;cursor:pointer;font:inherit;text-align:center">From Minecraft…</button>
   <select id="wholeMap" style="width:100%;margin-bottom:6px;background:#262935;color:inherit;border:1px solid #383b49;border-radius:4px;padding:4px"><option value="">Whole map of a mission…</option></select>
-  <input id="search" placeholder="Search tiles, e.g. lobby" autocomplete="off">
+  <input id="search" placeholder="Search maps, e.g. lobby" autocomplete="off">
   <div id="list"></div>
 </aside>
 <dialog id="newMapBox" style="width:280px;background:#15161c;color:inherit;border:1px solid #383b49;border-radius:8px;padding:14px 18px">
   <form method="dialog">
     <h3 style="margin:0 0 8px;font-size:15px">New empty map</h3>
-    <input id="newMapName" maxlength="40" placeholder="Name it, e.g. Arena" autocomplete="off" style="width:100%;box-sizing:border-box">
+    <input id="newMapName" maxlength="40" placeholder="Name, e.g. Arena" autocomplete="off" style="width:100%;box-sizing:border-box">
     <label style="display:block;margin-top:8px">Size
       <select id="newMapSize" style="width:100%;box-sizing:border-box;background:#262935;color:inherit;border:1px solid #383b49;border-radius:4px;padding:3px">
         <option value="48,32,48">Small: 48 × 32 × 48</option>
         <option value="96,40,96">Medium: 96 × 40 × 96</option>
         <option value="192,48,192">Large: 192 × 48 × 192</option>
-        <option value="167,45,214">About the size of Fiery Forge: 167 × 45 × 214</option>
-        <option value="374,49,214">About the size of Arch Haven: 374 × 49 × 214</option>
-        <option value="custom">Your own numbers…</option>
+        <option value="167,45,214">Fiery Forge size: 167 × 45 × 214</option>
+        <option value="374,49,214">Arch Haven size: 374 × 49 × 214</option>
+        <option value="custom">Custom…</option>
       </select></label>
     <p id="newMapCustom" hidden style="margin:6px 0 0">Width <input id="newMapX" type="number" min="16" max="400" value="48" style="width:58px"> height <input id="newMapY" type="number" min="16" max="96" value="32" style="width:50px"> depth <input id="newMapZ" type="number" min="16" max="400" value="48" style="width:58px"></p>
-    <p style="margin:6px 0 0;color:#9a9eac">Bigger maps take longer to open and build. Widths and depths go from 16 to 400, height from 16 to 96.</p>
+    <p style="margin:6px 0 0;color:#9a9eac">Width and depth: 16 to 400. Height: 16 to 96.</p>
     <p id="newMapNote" style="color:#ff8f8f;margin:6px 0 0"></p>
     <p style="margin:10px 0 0;text-align:right"><button id="newMapMake">Create</button> <button type="button" id="newMapCancel">Cancel</button></p>
   </form>
 </dialog>
+<dialog id="importBox" style="width:340px;max-height:92vh;overflow-y:auto;background:#15161c;color:inherit;border:1px solid #383b49;border-radius:8px;padding:14px 18px">
+  <h3 style="margin:0 0 8px;font-size:15px">Import a map</h3>
+  <p style="margin:0 0 8px">Choose a map's .pak or .zip file.</p>
+  <input id="importFile" type="file" accept=".pak,.zip" style="width:100%;box-sizing:border-box">
+  <p style="margin:8px 0 0;color:#9a9eac">Edit it here, then put it in the game to play. The game's own maps are not changed.</p>
+  <p id="importNote" style="margin:8px 0 0;white-space:pre-line"></p>
+  <div id="importList" style="margin-top:8px"></div>
+  <p id="importOther" hidden style="margin:8px 0 0"><label><input id="importNoId" type="checkbox"> Compatibility mode (if a map sends you back to camp)</label></p>
+  <p style="margin:12px 0 0;text-align:right"><button type="button" id="importGo">Import</button> <button type="button" id="importClose">Close</button></p>
+</dialog>
+<dialog id="mcBox" style="width:400px;max-height:92vh;overflow-y:auto;background:#15161c;color:inherit;border:1px solid #383b49;border-radius:8px;padding:14px 18px">
+  <h3 style="margin:0 0 8px;font-size:15px">From Minecraft (Java Edition)</h3>
+  <p style="margin:0 0 8px">Turn part of a world, or a building file, into a map. Your world is never changed.</p>
+  <label style="display:block;margin-bottom:6px">World <select id="mcWorld" style="width:100%;box-sizing:border-box;background:#262935;color:inherit;border:1px solid #383b49;border-radius:4px;padding:3px"></select></label>
+  <p id="mcFolderRow" hidden style="margin:0 0 6px"><input id="mcFolder" placeholder="Paste the world's folder here, then press Enter" autocomplete="off" style="width:100%;box-sizing:border-box"></p>
+  <p id="mcFileRow" hidden style="margin:0 0 6px"><input id="mcFile" type="file" accept=".schem,.schematic,.litematic,.nbt" style="width:100%;box-sizing:border-box"></p>
+  <div id="mcArea">
+    <p id="mcPlaceRow" style="margin:0 0 6px"><label>Dimension <select id="mcPlace" style="width:100%;box-sizing:border-box;background:#262935;color:inherit;border:1px solid #383b49;border-radius:4px;padding:3px"></select></label></p>
+    <div style="display:flex;gap:8px;margin-bottom:6px">
+      <label style="flex:2">Which part <select id="mcSpot" style="width:100%;box-sizing:border-box;background:#262935;color:inherit;border:1px solid #383b49;border-radius:4px;padding:3px"></select></label>
+      <label style="flex:1">Size <select id="mcSize" style="width:100%;box-sizing:border-box;background:#262935;color:inherit;border:1px solid #383b49;border-radius:4px;padding:3px">
+        <option value="64">64 × 64</option><option value="96" selected>96 × 96</option><option value="128">128 × 128</option>
+        <option value="192">192 × 192</option><option value="256">256 × 256</option></select></label>
+    </div>
+    <p style="margin:0 0 4px">From X <input id="mcX1" type="number" step="1" style="width:56px"> Z <input id="mcZ1" type="number" step="1" style="width:56px"> &nbsp;to X <input id="mcX2" type="number" step="1" style="width:56px"> Z <input id="mcZ2" type="number" step="1" style="width:56px"></p>
+    <p style="margin:0 0 6px;color:#9a9eac">Use X and Z from Minecraft's F3 screen. <span id="mcCount"></span></p>
+    <p style="margin:0 0 4px">Heights: lowest Y <input id="mcLow" type="number" step="1" style="width:66px"> highest Y <input id="mcHigh" type="number" step="1" style="width:66px"></p>
+    <p style="margin:0 0 6px;color:#9a9eac">Leave empty for the surface. In caves and the Nether, set the highest Y just above your head.</p>
+  </div>
+  <label style="display:block;margin-bottom:6px">Map name <input id="mcName" maxlength="40" autocomplete="off" style="width:100%;box-sizing:border-box"></label>
+  <label style="display:block;margin-bottom:6px">Block textures <select id="mcPack" style="width:100%;box-sizing:border-box;background:#262935;color:inherit;border:1px solid #383b49;border-radius:4px;padding:3px"></select></label>
+  <label style="display:block;margin-bottom:6px" title="Reads its stand-in blocks, barriers, player heads, and structure blocks named door: or region:"><input id="mcKit" type="checkbox"> Built for the old Dungeons Mod Kit</label>
+  <p id="mcNote" style="margin:8px 0 0;white-space:pre-line"></p>
+  <p style="margin:12px 0 0;text-align:right"><button type="button" id="mcGo">Make the map</button> <button type="button" id="mcClose">Close</button></p>
+</dialog>
 <dialog id="lookBox" style="width:420px;max-height:92vh;overflow-y:auto;background:#15161c;color:inherit;border:1px solid #383b49;border-radius:8px;padding:14px 18px">
   <form method="dialog">
     <h3 style="margin:0 0 4px;font-size:15px">Name, story and picture</h3>
-    <p style="margin:0 0 8px;color:#9a9eac">The game starts your map through Creeper Woods, so these replace Creeper Woods' words and picture while your map is in the game. A box left empty keeps Creeper Woods' own words.</p>
-    <label style="display:block;margin-bottom:6px">Sky and light (the game level it borrows them from) <select id="lookSky" style="width:100%;box-sizing:border-box;background:#262935;color:inherit;border:1px solid #383b49;border-radius:4px;padding:4px"></select></label>
+    <p style="margin:0 0 8px;color:#9a9eac">What players see for this map in the game. Anything left empty shows Creeper Woods' own.</p>
+    <label style="display:block;margin-bottom:6px">Sky and light from <select id="lookSky" style="width:100%;box-sizing:border-box;background:#262935;color:inherit;border:1px solid #383b49;border-radius:4px;padding:4px"></select></label>
     <label style="display:block;margin-bottom:6px">Name <input id="lookName" maxlength="40" autocomplete="off" style="width:100%;box-sizing:border-box"></label>
     <label style="display:block;margin-bottom:6px">Story title <input id="lookTitle" maxlength="60" autocomplete="off" placeholder="A Journey Begins..." style="width:100%;box-sizing:border-box"></label>
     <label style="display:block;margin-bottom:6px">Story <textarea id="lookStory" maxlength="600" rows="4" style="width:100%;box-sizing:border-box;background:#262935;color:inherit;border:1px solid #383b49;border-radius:4px"></textarea></label>
-    <label style="display:block;margin-bottom:6px">Objective at the end point <input id="lookFinish" maxlength="60" autocomplete="off" placeholder="Find the Exit" style="width:100%;box-sizing:border-box"></label>
-    <label style="display:block;margin-bottom:6px">Objective for a fight <input id="lookFight" maxlength="60" autocomplete="off" placeholder="Survive The Fight" style="width:100%;box-sizing:border-box"></label>
+    <label style="display:block;margin-bottom:6px">End point objective <input id="lookFinish" maxlength="60" autocomplete="off" placeholder="Find the Exit" style="width:100%;box-sizing:border-box"></label>
+    <label style="display:block;margin-bottom:6px">Fight objective <input id="lookFight" maxlength="60" autocomplete="off" placeholder="Survive The Fight" style="width:100%;box-sizing:border-box"></label>
     <fieldset hidden style="margin:8px 0;border:1px solid #383b49;border-radius:4px"><legend>Reward and modifiers</legend>
       <p style="margin:0 0 6px;color:#9a9eac">Leave a box empty to change nothing. The game lends your map one of its daily trials and these replace what that trial has; one that lacks a setting can't take it (the log says so).</p>
       <label style="display:block;margin-bottom:6px">End chest reward
@@ -203,9 +246,9 @@
       <label style="display:block;margin-bottom:6px">Swap ranged mobs for <input id="trialRanged" maxlength="30" placeholder="e.g. witch, spider" autocomplete="off" style="width:100%;box-sizing:border-box;background:#262935;color:inherit;border:1px solid #383b49;border-radius:4px"></label>
       <label style="display:block;margin-bottom:6px">Share of ranged mobs swapped (0 to 1) <input id="trialRangedChance" type="number" min="0" max="1" step="0.05" style="width:90px"></label>
     </fieldset>
-    <div style="margin:8px 0">Loading picture (cut to 16:9)<br>
+    <div style="margin:8px 0">Loading picture (16:9)<br>
       <img id="lookPic" alt="" hidden style="width:100%;margin:4px 0;border-radius:4px">
-      <input type="file" id="lookFile" accept="image/*"> <button type="button" id="lookNoPic" hidden>Use Creeper Woods'</button></div>
+      <input type="file" id="lookFile" accept="image/*"> <button type="button" id="lookNoPic" hidden>Remove</button></div>
     <p id="lookNote" style="margin:6px 0 0"></p>
     <p style="margin:10px 0 0;text-align:right"><button id="lookSave">Save</button> <button type="button" id="lookClose">Close</button></p>
   </form>
@@ -242,7 +285,7 @@
     <label>Reach <b id="bReachValue"></b><input type="range" id="bReach" min="5" max="64" step="1"></label>
     <label>Field of view <b id="bFovValue"></b><input type="range" id="bFov" min="50" max="100" step="1"></label>
     <label>Mouse sensitivity<input type="range" id="bSens" min="1" max="10" step="1"></label>
-    <label id="fullRow"><input type="checkbox" data-pref="full"> Full screen (Esc closes menus, Ctrl+W can't close the tab)</label>
+    <label id="fullRow" title="Esc closes menus, and Ctrl+W can't close the tab"><input type="checkbox" data-pref="full"> Full screen</label>
     <label><input type="checkbox" data-pref="flyDrift"> Momentum when flying</label>
     <label><input type="checkbox" data-pref="walkDrift"> Momentum when walking</label>
     <label><input type="checkbox" data-pref="bob"> View bobbing</label>
@@ -259,21 +302,21 @@
   </div>
   <div id="info"></div>
   <div id="tools">
-    <button id="openSettings" class="wide">Settings</button>
-    <div class="pair"><button id="game" title="Walk about as the game shows it">In-game view</button><button id="top">Top down</button></div>
+    <div class="pair"><button id="openSettings">Settings</button><button id="openGuide">Guide</button></div>
+    <div class="pair"><button id="game" title="Walk around with the game's own camera">In-game view</button><button id="top">Top down</button></div>
     <button id="editMode" class="wide" aria-pressed="false">Prefab mode</button>
     <button id="buildMode" class="wide">Build mode</button>
-    <button id="resetPlace" class="wide" title="Put this location back as the game has it">Reset this location</button>
+    <button id="resetPlace" class="wide" title="Undo every change to this map">Reset this location</button>
     <div id="modSection">
-      <h4>Mod in the game</h4>
-      <button id="build" class="wide" title="Put your changes in the game as a mod. Close the game first.">Build mod</button>
-      <button id="buildOwn" class="wide" title="Your version of this mission's map, packed as a mission of its own. The real map's file is left as it is. Needs UE4SS.">Build as its own map</button>
-      <button id="unbuild" class="wide" title="Take the mod out of the game again. Your changes stay in the project. Close the game first.">Uninstall mod</button>
+      <h4>In the game</h4>
+      <button id="build" class="wide" title="Puts your changes in the game. Close the game first.">Build mod</button>
+      <button id="buildOwn" class="wide" title="Adds this map to Custom Realms and leaves the original as it is. Needs UE4SS.">Build as its own map</button>
+      <button id="unbuild" class="wide" title="Takes your mod out of the game and keeps your work here. Close the game first.">Uninstall mod</button>
       <div id="buildNote"></div>
     </div>
     <div id="regionTool" hidden>
-      <button id="openLook" class="wide" title="What this map is called in the game, its story, its objective words and its loading picture">Name, story and picture…</button>
-      <button id="makeRegion" class="wide" title="A region where you are looking (V)">Make Region</button>
+      <button id="openLook" class="wide" title="This map's name, story, objectives and loading picture in the game">Name, story and picture…</button>
+      <button id="makeRegion" class="wide" title="Adds a region where you are looking (V)">Make Region</button>
       <div id="regionList"></div>
       <div id="regionForm"></div>
     </div>
@@ -285,18 +328,18 @@
         <label>z <input type="number" id="atZ" step="1"></label>
       </div>
       <button id="undo">Undo</button> <button id="redo">Redo</button> <button id="putBack">Put back</button>
-      <button id="copy" title="One more of the picked shop, chest or piece, with its blocks">Place a copy</button>
-      <button id="removeCopy" title="Take out something that was added">Remove</button>
-      <button id="turn" title="Turn the picked piece a quarter (R). All copies of a piece face the same way">Turn</button>
+      <button id="copy" title="Adds another one, with its blocks">Place a copy</button>
+      <button id="removeCopy" title="Removes something you added">Remove</button>
+      <button id="turn" title="Quarter turn (R). Turns every copy of the piece">Turn</button>
       <div id="changes"></div>
-      <label>Add a piece from another map <input type="search" id="pieceSearch" placeholder="Search, e.g. tent" autocomplete="off"></label>
+      <label>Add a piece <input type="search" id="pieceSearch" placeholder="Search, e.g. tent" autocomplete="off"></label>
       <div id="pieceCount"></div>
       <div id="here"></div>
       <div id="pieceList"></div>
     </div>
     <label><input type="checkbox" id="lit"> Game lighting</label>
     <label><input type="checkbox" id="night"> Night</label>
-    <button id="openDoors" class="wide" title="Plays the opening of the doors and chests, once">Trigger doors and chests</button>
+    <button id="openDoors" class="wide" title="Plays every door and chest opening once">Trigger doors and chests</button>
     <label>Cut away above height <b id="cutValue"></b><input type="range" id="cut" min="1" max="128" value="128"></label>
     <div id="prefabs" hidden>
       <label>Shops and prefabs <select id="stage"></select></label>
@@ -306,9 +349,12 @@
   <div id="help"></div>
 </main>
 <footer id="status"><progress id="bar" hidden></progress><span id="text">Starting…</span></footer>
+<dialog id="guideBox" style="width:min(860px,92vw);height:88vh;padding:0;background:#15161c;color:inherit;border:1px solid #383b49;border-radius:8px;overflow:hidden">
+  <button id="guideClose" title="Close the guide" style="display:block;margin:6px 8px 6px auto;padding:3px 12px">Close</button>
+  <iframe id="guidePage" title="Guide" style="width:100%;height:calc(100% - 44px);border:0;display:block"></iframe>
+</dialog>
 <dialog id="settings">
   <h3>Settings</h3>
-  <p>Kept for next time.</p>
   <h4>Controls</h4>
     <div id="modes">Controls <button id="mode-blender">Blender-like</button> <button id="mode-game">Game-like</button></div>
     <label id="toggleRow" hidden><input type="checkbox" id="toggleLook"> Right-click toggles look</label>
@@ -324,7 +370,7 @@
     <label><input type="checkbox" id="showEffects" checked> Effects and particles</label>
     <label><input type="checkbox" id="animate" checked> Play animations</label>
     <label><input type="checkbox" id="postEffects" checked> Post effects (with lighting)</label>
-    <div id="performance" title="Lower these if the viewer makes your graphics card work too hard">
+    <div id="performance" title="Lower these for smoother performance">
       <label>Frame rate <select id="fps">
         <option value="15">15 FPS</option>
         <option value="30">30 FPS</option>
@@ -346,7 +392,7 @@
 </dialog>
 <dialog id="keys">
   <h3>Keybinds</h3>
-  <p>Click a key, then press the new one (Esc cancels). Mouse buttons stay as they are.</p>
+  <p>Click a key, then press its replacement. Esc cancels.</p>
   <div id="keyList"></div>
   <button id="keysReset">Reset to defaults</button> <button id="keysClose">Close</button>
 </dialog>

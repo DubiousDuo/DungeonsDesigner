@@ -96,7 +96,10 @@ def destinations(game, levels, tile_id):
 
     for name, level in levels:
         long = {d.get("id") for d in level.get("dungeons", []) if len(d.get("stretches", [])) > 1}
-        tiles, teleports, dungeons, links = _links(game, level)
+        known = game.__dict__.setdefault("travel_links", {})      # the game's own levels stay as they are
+        if name in game.mine or id(level) not in known:
+            known[id(level)] = (level, _links(game, level))
+        tiles, teleports, dungeons, links = known[id(level)][1]
         if here not in tiles:
             continue
         mine = [t.get("door") or "" for t in teleports.get(here, [])]

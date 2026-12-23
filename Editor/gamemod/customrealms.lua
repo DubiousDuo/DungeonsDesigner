@@ -18,13 +18,14 @@
 -- background of the game's own over the map (islands, mainland or dimensions: "grid page mainland") so it looks like a
 -- page of its own; a map's line may set where its diamond goes: "| x=-200; y=80" (pixels from the middle).
 -- A map's rewards, story and modifiers are those of the mission it borrows (number) and of the settings above.
--- What happens is written to log.txt. Hooks and a new-object notice only: no key binds, no loops, no timers.
+-- What matters is written to log.txt; with the word "log" in mode.txt every step is. Hooks only: no key binds, no loops,
+-- no timers. Watch as few blueprint functions as possible: UE4SS compares every blueprint call in the game with its whole
+-- list of watched ones, in missions too, until the game is closed.
 
 local folder = (debug.getinfo(1, "S").source:sub(2):gsub("Scripts[/\\]+main%.lua$", ""))
 local SWAP = folder .. "../DesignerMaps/swap.txt"
 
 local SWITCHER_NAME = "UMG_RealmsSwitcher2_C"
-local SWITCHER = "/Game/UI/MissionSelectMap/Realms/UMG_RealmsSwitcher2." .. SWITCHER_NAME
 local BUTTON = "/Game/UI/MissionSelectMap/Realms/UMG_RealmSwitcherButton.UMG_RealmSwitcherButton_C"
 local CLICK = BUTTON .. ":BndEvt__UMG_ContentSizedButton_K2Node_ComponentBoundEvent_0_OnClicked__DelegateSignature"
 local MAX_GRID = 24                  -- the grid: six rows of four
@@ -43,12 +44,25 @@ local function say(text)
     end
 end
 
+local details = false                   -- the word "log" in mode.txt
+do
+    local file = io.open(folder .. "mode.txt", "r")
+    if file then
+        details = (" " .. file:read("*a"):lower() .. " "):find("%slog%s") ~= nil
+        file:close()
+    end
+end
+local function note(text) if details then say(text) end end                       -- a step, for finding a fault
+local function report(fine, text) if fine then note(text) else say(text) end end    -- a step that may have failed
+
 local function loaded(path)
     local found = StaticFindObject(path)
     return found and found:IsValid() and found or nil
 end
 
--- work runs before the game's own function; after, if `later` is set (then it runs after instead, and nothing before)
+-- work runs before the game's own function; after, if `later` is set (then it runs after instead, and nothing before).
+-- `later` is for the game's native functions (/Script/) only. On a blueprint function (/Game/) UE4SS always runs work
+-- after it, and never runs a second callback, so there `later` would do nothing at all.
 local function hook(path, work, later)
     local key = later and path .. "#after" or path
     if hooked[key] then return end
@@ -59,7 +73,7 @@ local function hook(path, work, later)
     end
     local ok, problem = pcall(RegisterHook, path, later and function() end or guarded, later and guarded or nil)
     hooked[key] = ok
-    say((ok and "watching " or "could not watch ") .. name .. (ok and "" or ": " .. tostring(problem)))
+    report(ok, (ok and "watching " or "could not watch ") .. name .. (ok and "" or ": " .. tostring(problem):match("^[^\r\n]*")))
 end
 
 local function readFile(path)
@@ -94,7 +108,7 @@ local function ensureNumber(value)
     local ok, why = pcall(function() enum:InsertIntoNames("ELevelNames::designer_slot_" .. value, value, total, false) end)
     pcall(function() back = enum:GetNameByValue(value):ToString() end)
     local fine = back ~= nil and back ~= "None" and back ~= ""
-    say("mission number " .. value .. (fine and " added to the game's list as " .. tostring(back)
+    report(fine, "mission number " .. value .. (fine and " added to the game's list as " .. tostring(back)
         or (" could NOT be added: " .. tostring(ok and "no error but it reads nothing" or why))))
     numbersAdded[value] = fine
     return fine
@@ -230,14 +244,13 @@ end
 
 local MARKER = "/Game/UI/MissionSelectMap/Marker/Buttons/UMG_MissionMarkerButton.UMG_MissionMarkerButton_C"
 local MARKER_RELEASED = MARKER .. ":BndEvt__UMG_ContentSizedButton_K2Node_ComponentBoundEvent_10_OnReleased__DelegateSignature"
-local MARKER_PRESSED = MARKER .. ":BndEvt__UMG_ContentSizedButton_K2Node_ComponentBoundEvent_9_OnPressed__DelegateSignature"
 
 local collapse                          -- defined below
 
 local function markerReleased(context)
     local one = ours[context:get():GetAddress()]
     if not one then return end
-    say("diamond released: " .. one.map.name)
+    note("diamond released: " .. one.map.name)
     if one.kind == "map" then
         local map = one.map
         -- collapse() removes the very widget that is reporting this release: start first, tidy up after
@@ -254,14 +267,11 @@ local function cell(map, named)
     local library = loaded("/Script/UMG.Default__WidgetBlueprintLibrary")
     local owner = bar.switcher:GetOwningPlayer()
     local marker = library:Create(bar.switcher, class, owner)
-    say("diamond: made " .. marker:GetFullName())
+    note("diamond: made " .. marker:GetFullName())
     local ok, problem = pcall(function() marker:SetFullState(map.number, 1, false, false) end)
-    say("diamond: SetFullState " .. (ok and "answered without an error" or ("failed: " .. tostring(problem))))
+    report(ok, "diamond: SetFullState " .. (ok and "answered without an error" or ("failed: " .. tostring(problem))))
     ours[marker:GetAddress()] = { kind = "map", map = map }
     hook(MARKER_RELEASED, markerReleased)
-    hook(MARKER_PRESSED, function(context)
-        if ours[context:get():GetAddress()] then say("diamond pressed") end
-    end)
     local shown = marker
     if named then
         local fine, trouble = pcall(function()
@@ -274,7 +284,7 @@ local function cell(map, named)
             stack:AddChildToVerticalBox(label)
             shown = stack
         end)
-        say("diamond: name under it " .. (fine and "made" or ("failed, diamond alone: " .. tostring(trouble))))
+        report(fine, "diamond: name under it " .. (fine and "made" or ("failed, diamond alone: " .. tostring(trouble))))
     end
     return shown
 end
@@ -302,7 +312,7 @@ local function hide(part, label)
     local was = part:GetVisibility()
     part:SetVisibility(2)                                    -- Hidden
     bar.hidden[#bar.hidden + 1] = { widget = part, was = was }
-    if label then say("page:   hid " .. label .. " (was " .. tostring(was) .. ")") end
+    if label then note("page:   hid " .. label .. " (was " .. tostring(was) .. ")") end
 end
 
 local function className(object)
@@ -322,7 +332,7 @@ local function dragFree(widget, on)
         if was.saved == nil then
             pcall(function() was.enabled, was.rubber = drag.EnabledBounds, drag.hasRubberMargin end)
             was.saved = true
-            say("drag: limits were EnabledBounds " .. tostring(was.enabled) .. ", hasBounds " .. tostring(drag.hasBounds) ..
+            note("drag: limits were EnabledBounds " .. tostring(was.enabled) .. ", hasBounds " .. tostring(drag.hasBounds) ..
                 ", rubber " .. tostring(was.rubber) .. ", Disabled " .. tostring(drag.Disabled))
         end
         pcall(function() drag.EnabledBounds = false; drag.hasBounds = false; drag.hasRubberMargin = false end)
@@ -330,7 +340,7 @@ local function dragFree(widget, on)
         local was = bar.dragWas
         pcall(function() drag.EnabledBounds = was.enabled; drag.hasRubberMargin = was.rubber end)
         was.saved = nil
-        say("drag: limits put back")
+        note("drag: limits put back")
     end
 end
 
@@ -364,57 +374,19 @@ local function ourMarkersFirst(widget)
             end
         end
     end
-    say("order: " .. #items .. " markers listed, " .. moved .. " of ours moved ahead of the real ones")
-end
-
--- Writes every entry of ELevelNames (name=value) to levels.txt, once, so the free mission slots can be chosen.
-local levelsDumped = false
-local function dumpLevels()
-    if levelsDumped then return end
-    levelsDumped = true
-    local enum = StaticFindObject("/Script/Dungeons.ELevelNames")
-    if not (enum and enum:IsValid()) then return say("levels: ELevelNames was not found") end
-    local lines = {}
-    enum:ForEachName(function(name, value) lines[#lines + 1] = name:ToString() .. "=" .. tostring(value) end)
-    local file = io.open(folder .. "levels.txt", "w")
-    if file then file:write(table.concat(lines, "\n"), "\n"); file:close() end
-    say("levels: " .. #lines .. " entries written to levels.txt")
+    note("order: " .. #items .. " markers listed, " .. moved .. " of ours moved ahead of the real ones")
 end
 
 -- the game's click path for our diamonds (arming the map, keeping the realm, focus), installed once
 local DRAG = "/Game/UI/MissionSelectMap/UMG_DragSurface.UMG_DragSurface_C"
-local dragLogs = { down = 0, moved = 0, up = 0 }
-local function dragState(drag)
-    local function read(name) local ok, v = pcall(function() return drag[name] end); return ok and tostring(v) or "?" end
-    local pos = "?"
-    pcall(function() local p = drag.position; pos = string.format("%.0f,%.0f", p.X, p.Y) end)
-    local vis = "?"
-    pcall(function() vis = tostring(drag:GetVisibility()) end)
-    return "vis " .. vis .. ", disabled " .. read("disabled") .. ", dragging " .. read("dragging") .. ", pressed " .. read("pressed") ..
-        ", EnabledBounds " .. read("EnabledBounds") .. ", hasBounds " .. read("hasBounds") .. ", rubber " .. read("hasRubberMargin") .. ", position " .. pos
-end
-
 local ourSlots = {}                     -- mission numbers of our diamonds (set when the page is built)
 local followHook                        -- set to followOwnDrag once that is defined
 local function pageHooks()
     if not bar.dragWatched then
         bar.dragWatched = true
-        hook(DRAG .. ":OnMouseButtonDown", function(context)
+        hook(DRAG .. ":SetPosition", function(context)
             local ours4 = false
             pcall(function() ours4 = bar and bar.fresh and bar.fresh:IsValid() and bar.fresh:GetVisibility() == 4 end)
-            if dragLogs.down < 120 then dragLogs.down = dragLogs.down + 1; say("drag input: mouse DOWN (realm 4 shown: " .. tostring(ours4) .. ", ours: " .. tostring(bar and bar.ownDrag and context:get():GetAddress() == bar.ownDrag:GetAddress()) .. "): " .. dragState(context:get())) end
-        end)
-        hook(DRAG .. ":OnMouseButtonUp", function(context)
-            local ours4 = false
-            pcall(function() ours4 = bar and bar.fresh and bar.fresh:IsValid() and bar.fresh:GetVisibility() == 4 end)
-            if ours4 and dragLogs.up < 120 then dragLogs.up = dragLogs.up + 1; say("drag input: mouse UP in realm 4 reached the drag surface: " .. dragState(context:get())) end
-        end)
-        hook(DRAG .. ":SetPosition", function(context, position)
-            local moved = false
-            pcall(function() local p = position:get(); moved = (p.X ~= 0 or p.Y ~= 0) end)
-            local ours4 = false
-            pcall(function() ours4 = bar and bar.fresh and bar.fresh:IsValid() and bar.fresh:GetVisibility() == 4 end)
-            if ours4 and moved and dragLogs.moved < 8 then dragLogs.moved = dragLogs.moved + 1; say("drag input: SetPosition to a new place: " .. dragState(context:get())) end
             -- a second driver for the pan: the realm container's tick is not always there (see the "not following" log)
             if ours4 and followHook and bar and bar.ownDrag then
                 local mine = false
@@ -439,9 +411,9 @@ local function pageHooks()
         hook(MARKER_BASE .. ":SelectMission", function(context)
             local pressed = context:get()
             local mine = bar and ours[pressed:GetAddress()]
-            say("diamond pressed: " .. (mine and "ours" or "a real one"))
+            note("diamond pressed: " .. (mine and "ours" or "a real one"))
             if mine then
-                bar.clicked, bar.selecting, bar.logged = pressed, true, 0
+                bar.selecting = true
                 -- arm the swap now: this has to be a pre-hook, a post-hook on this Blueprint function never fires
                 if mine.kind == "map" and arm(mine.map) then
                     say("picked " .. mine.map.name .. " (mission " .. tostring(mine.map.number) .. "): swap.txt armed with " ..
@@ -449,43 +421,6 @@ local function pageHooks()
                 end
             end
         end)
-        hook(MAP_WIDGET .. ":SetDesiredRealm", function(context, realmParam)
-            local asked
-            pcall(function() asked = realmParam:get() end)
-            -- while our page is open the realm is not to change: a press on one of the game's tabs runs our click
-            -- hook first, which closes the page, so those requests are let through
-            if not bar then return end
-            local hold = bar and bar.pageRealm and (bar.page or bar.holding)
-            local change = hold and asked ~= nil and asked ~= bar.pageRealm
-            bar.logged = (bar.logged or 0) + 1
-            if bar.logged <= 40 then
-                say("realm change asked for: " .. tostring(asked) .. " (page open: " .. tostring(bar and bar.page) ..
-                    (change and "; kept on " .. tostring(bar.pageRealm) or "") .. ")")
-            end
-            if change then pcall(function() realmParam:set(bar.pageRealm) end) end
-        end)
-        hook(MAP_WIDGET .. ":SetFocusOnMissionMarker", function(context, marker)
-            if not (bar and (bar.page or bar.holding) and bar.pageMarkers) then return end
-            local real = marker:get()
-            if not (real and real:IsValid()) or ours[real:GetAddress()] then return end
-            local level = real.LevelName
-            local pick = bar.clicked
-            if not (pick and pick:IsValid() and pick.LevelName == level) then
-                pick = nil
-                for _, mine in ipairs(bar.pageMarkers) do
-                    if mine:IsValid() and mine.LevelName == level then pick = mine; break end
-                end
-            end
-            if not pick then return end
-            local set, why = pcall(function() marker:set(pick) end)
-            say("focus: the game picked the real marker of mission " .. tostring(level) .. "; handed it ours: " ..
-                (set and "yes" or tostring(why)))
-        end)
-        hook(MAP_WIDGET .. ":SetFocusOnMissionMarker", function(context)
-            -- the game keeps the marker it was given and checks it every frame: make sure that is ours
-            if not (bar and (bar.page or bar.holding) and bar.clicked and bar.clicked:IsValid()) then return end
-            pcall(function() context:get().focusOnMissionMarker = bar.clicked end)
-        end, true)
 end
 
 -- Our own fourth realm is the game's empty base realm: it has no map parts of its own (no marker canvas, no background,
@@ -530,7 +465,7 @@ local function wordHooks()
             if not ok then ok, why = pcall(function() result:set(text) end) end
             wordLogs[name] = (wordLogs[name] or 0) + 1
             if wordLogs[name] <= 3 then
-                say("words: " .. name .. "(" .. tostring(level) .. ") answered '" .. text:sub(1, 40) .. "': " ..
+                report(ok, "words: " .. name .. "(" .. tostring(level) .. ") answered '" .. text:sub(1, 40) .. "': " ..
                     (ok and "set" or ("NOT set: " .. tostring(why))))
             end
         end, true)
@@ -546,14 +481,14 @@ local artLogs = {}
 local artObject
 local function artSay(key, text)
     artLogs[key] = (artLogs[key] or 0) + 1
-    if artLogs[key] <= 3 then say("art: " .. text) end
+    if artLogs[key] <= 3 then note("art: " .. text) end
 end
 local function artTexture()
     if artObject and artObject:IsValid() then return artObject end
     artObject = loaded(ART)
     if not artObject then
         local ok, got = pcall(function() return LoadAsset(ART) end)
-        say("art: LoadAsset: " .. (ok and (type(got) .. " " .. tostring(got)) or ("error " .. tostring(got))))
+        note("art: LoadAsset: " .. (ok and (type(got) .. " " .. tostring(got)) or ("error " .. tostring(got))))
         if ok and got and type(got) == "userdata" and got.IsValid and got:IsValid() then artObject = got end
         artObject = artObject or loaded(ART)
     end
@@ -610,162 +545,25 @@ local function loadingNameHook()
     end, true)
 end
 
--- What the game asks, for finding out how the story button and the loading screen get their words (2026-12-19): each
--- different level a name or story function is asked about is logged once, and the story button's own checks for ours.
-local asked = {}
-local function spyHooks()
-    -- (the three display functions are NOT spied on here: hook() keeps one hook per path, and wordHooks() must own them)
-    for _, name in ipairs({
-                            "GetMissionVariationType", "IsTutorial", "IsMissionThreatLevelSelectorHidden",
-                            "IsXPAllowed", "IsTrial", "IsTowerMission", "IsSecret", "IsSalvageEnabled", "IsOfflineOnly",
-                            "IsHyperMission", "GetMissionRequiresOfferings", "GetMissionNightModeType", "GetMissionUITheme",
-                            "GetMissionExtraChallenge" }) do
-        hook(DEFS .. ":" .. name, function(context, ...)
-            local args = { ... }
-            local level, result
-            pcall(function() level = args[2]:get() end)
-            pcall(function() result = args[1]:get() end)
-            -- every real mission answers 1 (a plain mission); a number of ours answers 0, and the mission panel then skips the
-            -- story button and its title (seen 2026-12-19). Answer 1 for ours.
-            if name == "GetMissionVariationType" and level and level >= OWN_FIRST and args[1] then
-                local was
-                pcall(function() was = args[1]:get() end)
-                local ok, why = pcall(function() args[1]:set(1) end)
-                if not asked.variation then
-                    asked.variation = true
-                    say("variation: GetMissionVariationType(" .. tostring(level) .. ") was " .. tostring(was) .. ", set to 1: " ..
-                        (ok and "no error" or tostring(why)))
-                end
-                return
-            end
-            local key = name .. ":" .. tostring(level)
-            if asked[key] then return end
-            asked[key] = true
-            local shown = tostring(result)
-            pcall(function() if result and result.ToString then shown = result:ToString() end end)
-            say("asked: " .. name .. "(" .. tostring(level) .. ") answered '" .. shown .. "'")
-        end, true)
-    end
-    for _, path in ipairs({ "/Game/UI/MissionSelectMap/Inspector/UMG_MissionSelectedInspector.UMG_MissionSelectedInspector_C:UpdateStoryContent",
-                            "/Game/UI/MissionSelectMap/Inspector/UMG_MissionSelectedInspector.UMG_MissionSelectedInspector_C:GetShouldAlwaysShowStory",
-                            "/Game/UI/BPL_UIMissions.BPL_UIMissions_C:GetMissionStoryTitle" }) do
-        hook(path, function(context, ...)
-            local key = path .. "#called"
-            asked[key] = (asked[key] or 0) + 1
-            if asked[key] <= 3 then say("asked: " .. path:match(":(.+)$") .. " was called (" .. asked[key] .. ")") end
-        end)
-    end
+-- Every real mission answers 1 here (a plain mission); a number of ours answers 0, and the mission panel then skips the
+-- story button and its title (seen 2026-12-19). Answer 1 for ours.
+local function variationHook()
+    hook(DEFS .. ":GetMissionVariationType", function(_, result, levelParam)
+        local level
+        pcall(function() level = levelParam:get() end)
+        if level and level >= OWN_FIRST and result then pcall(function() result:set(1) end) end
+    end, true)
 end
-
--- Why is our map's reward chest empty? (2026-12-19) Logging only: which reward functions the game calls after a map of
--- ours is finished, how often, and what the ones with an answer say. Nothing is changed.
-local rewardCalls = {}
-
--- Hand the players' memory addresses to the RewardTracer dll (Mods\RewardTracer), which watches each one's pending reward
--- count and logs the game code that changes it (tracer.log in that mod's folder). Harmless if the dll is not installed.
-local function tracerTargets(why)
-    local lines, seen = {}, {}
-    for _, class in ipairs({ "BP_PlayerCharacter_C", "PlayerCharacter" }) do
-        local found = FindAllOf(class)
-        for _, player in ipairs(found or {}) do
-            local ok, address = pcall(function() return player:GetAddress() end)
-            if ok and address and not seen[address] then
-                seen[address] = true
-                lines[#lines + 1] = string.format("%.0f", address)
-            end
-        end
-    end
-    local file = io.open(folder .. "tracer_target.txt", "w")
-    if file then file:write(table.concat(lines, "\n"), "\n"); file:close() end
-    say("tracer: " .. #lines .. " player address(es) written (" .. why .. ")")
-end
-
-local function rewardSpy()
-    pcall(tracerTargets, "map opened")
-    local plain = {                                              -- called before: just count
-        "/Script/Dungeons.MissionProgressHandler:OnMissionFinished",
-        "/Script/Dungeons.MissionProgressHandler:MulticastMissionFinished",
-        "/Script/Dungeons.MissionProgressHandler:PlayMissionEndVideo",
-        "/Script/Dungeons.MissionProgressHandler:OnEndVideoFinished",
-        "/Script/Dungeons.MissionProgressComponent:SetCompletedMission",
-        "/Script/Dungeons.MissionSelectorComponent:ClientRequestFinished",
-        "/Script/Dungeons.PostGameWidget:GetMissionFinishedSummary",
-        "/Game/UI/MissionLoot/UMG_MissionLoot.UMG_MissionLoot_C:Construct",
-        "/Game/UI/MissionLoot/UMG_MissionLoot.UMG_MissionLoot_C:HasAnyPendingRewards",
-        "/Game/UI/MissionLoot/UMG_MissionLoot.UMG_MissionLoot_C:PendingRewardsNum",
-        "/Script/Dungeons.DungeonsGameMode:OnOpenLootChest",
-        "/Script/Dungeons.LootActor:Open",
-        "/Script/Dungeons.LootUnlockerComponent:RequestUnlock",
-        "/Script/Dungeons.PlayerCharacter:StorePendingRewardItem",
-        "/Script/Dungeons.PlayerCharacter:ClaimPendingRewardItem",
-        "/Script/Dungeons.MissionChancesUtil:GetMapRewardItemTypeChances",
-        "/Game/UI/MissionLoot/UMG_MissionLoot.UMG_MissionLoot_C:TryClaimPlayerRewards",
-        "/Game/UI/MissionLoot/UMG_MissionLoot.UMG_MissionLoot_C:ShowItemReward",
-        "/Game/UI/MissionLoot/UMG_MissionLootReward.UMG_MissionLootReward_C:SetupLevelCompletionReward",
-        "/Game/UI/MissionLoot/UMG_MissionLootSummary.UMG_MissionLootSummary_C:SetNumRewards",
-    }
-    for _, path in ipairs(plain) do
-        hook(path, function(context, ...)
-            rewardCalls[path] = (rewardCalls[path] or 0) + 1
-            if rewardCalls[path] <= 4 then say("reward: " .. path:match(":(.+)$") .. " called (" .. rewardCalls[path] .. ")") end
-            if path:find("MulticastMissionFinished", 1, true) or path:find("ClientRequestFinished", 1, true) then
-                pcall(tracerTargets, path:match(":(.+)$"))
-            end
-        end)
-    end
-    local answers = {                                            -- native, with an answer: log it after the game has made it
-        "/Script/Dungeons.PlayerCharacter:NumPendingRewards",
-        "/Script/Dungeons.PlayerCharacter:HasPendingRewardItem",
-        "/Script/Dungeons.MissionProgressComponent:DoesMissionHaveNewRewards",
-        "/Script/Dungeons.MissionThemeDefs:hasRewards",
-    }
-    for _, path in ipairs(answers) do
-        hook(path, function(context, ...)
-            local args = { ... }
-            rewardCalls[path] = (rewardCalls[path] or 0) + 1
-            if rewardCalls[path] > 6 then return end
-            local shown = {}
-            for i, a in ipairs(args) do
-                local ok, v = pcall(function() return a:get() end)
-                shown[#shown + 1] = i .. "=" .. (ok and tostring(v) or "?")
-            end
-            say("reward: " .. path:match(":(.+)$") .. " answered [" .. table.concat(shown, ", ") .. "]")
-        end, true)
-    end
-end
-
 
 local PROGRESS = "/Script/Dungeons.MissionProgressComponent"
-local slotLogs = 0
 local function slotHooks()
     -- a marker asks the progress component whether its mission is revealed and unlocked; a slot of ours has no progress,
-    -- so the marker would hide itself. Answer yes for our slots only.
+    -- so the marker would hide itself. Answer yes for our slots only. (After: the return value comes first.)
     for _, name in ipairs({ "IsMissionRevealed", "IsMissionUnlocked" }) do
-        hook(PROGRESS .. ":" .. name, function(context, ...)
-            local args = { ... }
-            local result = args[1]                    -- a post-hook hands over the return value first
+        hook(PROGRESS .. ":" .. name, function(_, result, _, levelParam)
             local level
-            pcall(function() level = args[3]:get() end)
-            if slotLogs < 6 then
-                local shown = {}
-                for i, a in ipairs(args) do
-                    local ok, v = pcall(function() return a:get() end)
-                    shown[#shown + 1] = i .. "=" .. (ok and tostring(v) or "?") .. "(" .. type(v) .. ")"
-                end
-                say("slot: " .. name .. " arguments: " .. #args .. " [" .. table.concat(shown, ", ") .. "]")
-            end
-            if slotLogs < 12 and level then
-                local seen
-                pcall(function() seen = result:get() end)
-                slotLogs = slotLogs + 1
-                say("slot: " .. name .. "(" .. tostring(level) .. ") answered " .. tostring(seen) .. (ourSlots[level] and " [ours]" or ""))
-            end
-            if level and ourSlots[level] and result then
-                local before
-                pcall(function() before = result:get() end)
-                pcall(function() result:set(true) end)
-                say("slot: " .. name .. "(" .. tostring(level) .. ") was " .. tostring(before) .. ", changed to true")
-            end
+            pcall(function() level = levelParam:get() end)
+            if level and ourSlots[level] and result then pcall(function() result:set(true) end) end
         end, true)
     end
 end
@@ -779,6 +577,8 @@ local function fitRegion()
     local box = bar.inspectorBox
     if not (box and box:IsValid()) then
         box = nil
+        if os.clock() - (bar.boxSought or -9) < 2 then return end          -- a search of everything: not every few frames
+        bar.boxSought = os.clock()
         for _, candidate in ipairs(FindAllOf("SizeBox") or {}) do
             local ok, name = pcall(function() return candidate:GetFName():ToString() end)
             if ok and name == "InspectorSizeBox" then box = candidate end
@@ -796,12 +596,11 @@ local function fitRegion()
     if math.abs(left - (bar.regionLeft or 0)) > 0.004 then
         bar.regionLeft = left
         pcall(function() bar.regionSlot:SetAnchors({ Minimum = { X = left, Y = 0.13 }, Maximum = { X = 1, Y = 0.74 } }) end)
-        if fitLogs < 12 then fitLogs = fitLogs + 1; say(string.format("region: inspector width %.0f, scale %.2f, viewport %.0f: region starts at %.3f", width, scale, viewW, left)) end
+        if fitLogs < 12 then fitLogs = fitLogs + 1; note(string.format("region: inspector width %.0f, scale %.2f, viewport %.0f: region starts at %.3f", width, scale, viewW, left)) end
     end
 end
 
 -- each frame while realm 4 is shown: the position of our drag surface is handed to the game's, which moves the map
-local followLogs = 0
 local following, followErrors = false, 0
 local function followCore()
     if not (bar and bar.ownDrag and bar.stockDrag) then return end
@@ -810,7 +609,7 @@ local function followCore()
         if bar.lastStop ~= why then
             bar.lastStop = why
             bar.stopLogs = (bar.stopLogs or 0) + 1
-            if bar.stopLogs <= 30 then say("drag: not following (" .. why .. ")") end
+            if bar.stopLogs <= 30 then note("drag: not following (" .. why .. ")") end
         end
     end
     if not mine:IsValid() then return stop("our surface is gone") end
@@ -820,21 +619,6 @@ local function followCore()
     if vis ~= "4" then return stop("our layer is hidden, visibility " .. vis) end
     bar.lastStop = nil
     local pressed = mine.pressed
-    -- a press that never ends would be a lost mouse release: say so once per press
-    if pressed then
-        bar.pressedSince = bar.pressedSince or os.clock()
-        if not bar.longLogged and os.clock() - bar.pressedSince > 4 then
-            bar.longLogged = true
-            local p = mine.position
-            say(string.format("drag: our surface has been pressed for %.0f s (position %.0f, %.0f): a release may have been lost", os.clock() - bar.pressedSince, p.X, p.Y))
-        end
-    else
-        bar.pressedSince, bar.longLogged = nil, nil
-    end
-    if pressed ~= bar.ownPressed then
-        bar.ownPressed = pressed
-        if followLogs < 120 then followLogs = followLogs + 1; say("drag: our own surface pressed = " .. tostring(pressed)) end
-    end
     -- the view may not wander off: no further than the diamonds plus about a screen
     local reach = bar.extent or { x = 0, y = 0 }
     local limitX, limitY = reach.x + 250, reach.y + 250
@@ -843,34 +627,25 @@ local function followCore()
         local cx, cy = math.max(-limitX, math.min(limitX, p.X)), math.max(-limitY, math.min(limitY, p.Y))
         if cx ~= p.X or cy ~= p.Y then
             bar.clamped = (bar.clamped or 0) + 1
-            if bar.clamped <= 6 then say(string.format("drag: position %.0f, %.0f held to %.0f, %.0f", p.X, p.Y, cx, cy)) end
+            if bar.clamped <= 6 then note(string.format("drag: position %.0f, %.0f held to %.0f, %.0f", p.X, p.Y, cx, cy)) end
             pcall(function() mine:SetPosition({ X = cx, Y = cy }) end)
             pcall(function() mine:SetVelocity({ X = 0, Y = 0 }) end)
         end
     end
+    -- only what really moved is set: setting a position, even the same one, makes the game lay the map out again
     if pressed or mine.dragging then
-        local p = mine.position
-        stock:SetPosition({ X = p.X, Y = p.Y })
+        local p, q = mine.position, stock.position
+        if p.X ~= q.X or p.Y ~= q.Y then stock:SetPosition({ X = p.X, Y = p.Y }) end
     elseif not stock.dragging then
-        local p = stock.position
-        mine:SetPosition({ X = p.X, Y = p.Y })
+        local p, q = stock.position, mine.position
+        if p.X ~= q.X or p.Y ~= q.Y then mine:SetPosition({ X = p.X, Y = p.Y }) end
     end
     if bar.panSlot then
         local p = stock.position
-        bar.panSlot:SetPosition({ X = p.X, Y = p.Y })
-        local q0 = mine.position
-        if (math.abs(q0.X) > 600 or math.abs(q0.Y) > 400 or math.abs(p.X) > 600 or math.abs(p.Y) > 400)
-            and os.clock() - (bar.beat or 0) > 0.4 and (bar.beats or 0) < 40 then
-            bar.beat, bar.beats = os.clock(), (bar.beats or 0) + 1
-            local shown = "?"
-            pcall(function() local sp = bar.panSlot:GetPosition(); shown = string.format("%.0f, %.0f", sp.X, sp.Y) end)
-            say(string.format("drag: far out: ours %.0f, %.0f; game's %.0f, %.0f; layer at %s; pressed %s; limit %.0f, %.0f",
-                q0.X, q0.Y, p.X, p.Y, shown, tostring(pressed), limitX, limitY))
-        end
-        local q = mine.position
-        if not pressed and (math.abs(p.X - q.X) > 8 or math.abs(p.Y - q.Y) > 8) and (bar.desyncLogs or 0) < 6 then
-            bar.desyncLogs = (bar.desyncLogs or 0) + 1
-            say(string.format("drag: our surface (%.0f, %.0f) and the game's (%.0f, %.0f) differ while idle", q.X, q.Y, p.X, p.Y))
+        local x, y = p.X, p.Y
+        if x ~= bar.panX or y ~= bar.panY then
+            bar.panSlot:SetPosition({ X = x, Y = y })
+            bar.panX, bar.panY = x, y
         end
     end
 end
@@ -886,82 +661,19 @@ local function followOwnDrag()
 end
 followHook = followOwnDrag
 
-local treeDumped = false
-local function dumpTree(widget)
-    if treeDumped then return end
-    treeDumped = true
-    local function name(w)
-        local n, c, v, z = "?", "?", "?", ""
-        pcall(function() n = w:GetFName():ToString() end)
-        pcall(function() c = w:GetClass():GetFName():ToString() end)
-        pcall(function() v = tostring(w:GetVisibility()) end)
-        pcall(function() local slot = w.Slot; if slot and slot:IsValid() then z = ", z " .. tostring(slot.ZOrder or slot:GetZOrder()) end end)
-        return n .. " <" .. c .. "> vis " .. v .. z
-    end
-    local cur, level, count = widget.Map, 0, 0
-    while cur and cur:IsValid() and level < 14 and count < 140 do
-        say("tree: [" .. level .. "] " .. name(cur))
-        local parent
-        pcall(function() parent = cur:GetParent() end)
-        if parent and parent:IsValid() then
-            local kids = 0
-            pcall(function() kids = parent:GetChildrenCount() end)
-            for i = 0, kids - 1 do
-                local ok, kid = pcall(function() return parent:GetChildAt(i) end)
-                if ok and kid and kid:IsValid() and kid:GetAddress() ~= cur:GetAddress() then
-                    count = count + 1
-                    say("tree:        beside it [" .. i .. "] " .. name(kid))
-                end
-            end
-            cur = parent
-        else
-            local owner
-            pcall(function() owner = cur:GetOuter():GetOuter() end)      -- the user widget that owns this widget tree
-            if owner and owner:IsValid() and owner:GetAddress() ~= cur:GetAddress() and pcall(function() return owner:GetVisibility() end) then
-                say("tree: (inside the user widget below)")
-                cur = owner
-            else
-                break
-            end
-        end
-        level, count = level + 1, count + 1
-    end
-end
-
-local markerSetLogged = ""
-local function markerLevels(widget, why)
-    local seen, order = {}, {}
-    pcall(function()
-        widget.MissionButtons:ForEach(function(index, element)
-            local ok, level = pcall(function() return element:get().LevelName end)
-            if ok and level and not ours[element:get():GetAddress()] and not seen[level] then seen[level] = true; order[#order + 1] = level end
-        end)
-    end)
-    table.sort(order)
-    local text = table.concat(order, ",")
-    if text ~= markerSetLogged then
-        markerSetLogged = text
-        say("markers: levels that have a real marker on the realms seen so far (" .. why .. "): " .. text)
-    end
-end
-
 local function freshPage(widget, realm, list)
-    pcall(dumpTree, widget)
-    pcall(markerLevels, widget, "page build")
     for _, one in ipairs(list) do ourSlots[one.number] = true end
     slotHooks()
     wordHooks()
     artHooks()
     loadingNameHook()
-    spyHooks()
-    rewardSpy()
+    variationHook()
     local library = loaded("/Script/UMG.Default__WidgetBlueprintLibrary")
     local markerClass = loaded(MARKER_FULL)
     if not markerClass then return say("page: the game's mission marker class is not loaded") end
     local parent = widget.Map
     if not (parent and parent:IsValid()) then return say("page: the map's pan canvas was not found") end
     local made = {}
-    bar.drag = widget.UMG_DragSurfaceMap
     local canvas = bar.pan
     if not (canvas and canvas:IsValid()) then
         -- Nothing in the map's own tree gets a mouse press in this realm (not the game's drag surface, not one of ours
@@ -984,7 +696,7 @@ local function freshPage(widget, realm, list)
                     end
                 end
                 rootCanvas = screenBounds
-                say("page: inside the map widget: " .. raised .. " of the game's panels raised above our layer")
+                note("page: inside the map widget: " .. raised .. " of the game's panels raised above our layer")
             else
                 inside = nil
             end
@@ -1010,7 +722,7 @@ local function freshPage(widget, realm, list)
             regionSlot:SetOffsets({ Left = 0, Top = 0, Right = 0, Bottom = 0 })
             pcall(function() region:SetVisibility(4) end)
             pcall(function() region:SetClipping(1) end)        -- ClipToBounds: diamonds do not spill over the game's panels
-            say("page: our own screen is on the player UI root, above the map")
+            note("page: our own screen is on the player UI root, above the map")
         else
             say("page: the player UI root was not found; the page stays inside the map")
             top = StaticConstructObject(panelClass, widget)
@@ -1033,7 +745,7 @@ local function freshPage(widget, realm, list)
             pcall(function() surface.EnabledBounds = false; surface.hasBounds = false; surface.hasRubberMargin = false end)
             bar.ownDrag = surface
             bar.stockDrag = widget.UMG_DragSurfaceMap
-            say("drag: our own drag surface fills our region")
+            note("drag: our own drag surface fills our region")
         end)
         canvas = StaticConstructObject(panelClass, widget)
         local panSlot = region:AddChildToCanvas(canvas)
@@ -1043,7 +755,7 @@ local function freshPage(widget, realm, list)
         panSlot:SetPosition({ X = 0, Y = 0 })
         panSlot:SetZOrder(5)
         pcall(function() canvas:SetVisibility(4) end)
-        bar.fresh, bar.pan, bar.panSlot = top, canvas, panSlot
+        bar.fresh, bar.pan, bar.panSlot, bar.panX, bar.panY = top, canvas, panSlot, nil, nil
     end
     local function put(item, x, y)
         local slot = canvas:AddChildToCanvas(item)
@@ -1086,37 +798,16 @@ local function freshPage(widget, realm, list)
             pcall(function() toAdd:SetOwnedRealm(4) end)
             pcall(function() toAdd:SetMissionLocked(false) end)
             pcall(function() toAdd:SetMissionHidden(false) end)
-            say("page: real marker for " .. one.name .. " (mission " .. one.number .. ") registered in our realm at " .. x .. ", " .. y)
+            note("page: real marker for " .. one.name .. " (mission " .. one.number .. ") registered in our realm at " .. x .. ", " .. y)
         end)
         if not fine then say("page: marker " .. i .. " failed: " .. tostring(trouble)) end
     end
     pageHooks()
     pcall(function()
         local moved, why = pcall(function() widget.UMG_DragSurfaceMap:SetTargetPosition({ X = 0, Y = 0 }, 0.25) end)
-        say("page: asked the drag surface to move the view to 0, 0: " .. (moved and "answered" or tostring(why)))
+        report(moved, "page: asked the drag surface to move the view to 0, 0: " .. (moved and "answered" or tostring(why)))
     end)
-    say("page: " .. #made .. " widget(s) added to our realm")
-    -- what the game does to our markers afterwards (it may hide ones whose mission it does not list)
-    local pageMarkers = bar.pageMarkers
-    pcall(function()
-        ExecuteWithDelay(1500, function()
-            pcall(function()
-                local lines = {}
-                for i, marker in ipairs(pageMarkers or {}) do
-                    if marker:IsValid() then
-                        local function prop(name) local ok, v = pcall(function() return marker[name] end); return ok and tostring(v) or "?" end
-                        lines[#lines + 1] = i .. ": vis " .. tostring(marker:GetVisibility()) .. ", level " .. tostring(marker.LevelName) ..
-                            ", hidden " .. prop("MissionHidden") .. ", locked " .. prop("MissionLocked") .. ", difficulty " .. prop("Difficulty")
-                    else
-                        lines[#lines + 1] = i .. ": gone"
-                    end
-                end
-                local c = bar and bar.fresh
-                pcall(function() say("drag: surface 1.5 s later: " .. dragState(bar.drag)) end)
-                say("page: 1.5 s later, canvas " .. ((c and c:IsValid()) and ("vis " .. tostring(c:GetVisibility()) .. ", " .. c:GetChildrenCount() .. " children") or "gone") .. "; markers " .. table.concat(lines, "; "))
-            end)
-        end)
-    end)
+    note("page: " .. #made .. " widget(s) added to our realm")
     return #made > 0 and made or nil
 end
 
@@ -1143,7 +834,7 @@ local function pageOver(cells, list, background, given)
         end)
     end
     generic = generic or realm
-    say("page: realm is a " .. className(realm) .. ", its generic part a " .. className(generic))
+    note("page: realm is a " .. className(realm) .. ", its generic part a " .. className(generic))
     local function part(name)
         local ok, found = pcall(function() return generic[name] end)
         if ok and found and found:IsValid() then return found end
@@ -1155,7 +846,7 @@ local function pageOver(cells, list, background, given)
         if not (own and own:IsValid()) then return end
         local a = own:GetChildrenCount()
         local b = markers and markers:GetChildrenCount() or -1
-        say("page: marker canvases: the realm's own has " .. a .. " children, the generic's has " .. b)
+        note("page: marker canvases: the realm's own has " .. a .. " children, the generic's has " .. b)
         if a > b then markers = own end
     end)
     if not (panel and markers) then return say("page: the realm's background panel or marker canvas was not found") end
@@ -1181,7 +872,7 @@ local function pageOver(cells, list, background, given)
         made[#made + 1] = mine
         host = mine
         pcall(function() mine:SetVisibility(4) end)             -- SelfHitTestInvisible: only the diamonds catch clicks
-        say("page: our canvas replaced the realm's marker canvas in its NamedSlot")
+        note("page: our canvas replaced the realm's marker canvas in its NamedSlot")
         local node = slotParent
         for level = 1, 14 do
             if node:GetAddress() == realm:GetAddress() or node:GetAddress() == realms:GetAddress() then break end
@@ -1192,7 +883,7 @@ local function pageOver(cells, list, background, given)
                     local sibling = up:GetChildAt(i)
                     local other = sibling:GetAddress() ~= node:GetAddress() and className(sibling):find("^UMG_MapRealm[A-Z]") and className(sibling) ~= "UMG_MapRealmGeneric_C"
                     if other then
-                        say("page:   level " .. level .. ": left " .. className(sibling) .. " alone (another realm)")
+                        note("page:   level " .. level .. ": left " .. className(sibling) .. " alone (another realm)")
                     elseif sibling:GetAddress() ~= node:GetAddress() then
                         pcall(hide, sibling, "level " .. level .. ": " .. className(sibling) .. " " .. sibling:GetFName():ToString())
                     end
@@ -1202,7 +893,7 @@ local function pageOver(cells, list, background, given)
                 local owner                                   -- the top of a widget's own tree: its owner is the user widget
                 pcall(function() owner = node:GetOuter():GetOuter() end)
                 if not (owner and owner:IsValid()) then say("page:   stopped at level " .. level .. ": no owner above " .. className(node)); break end
-                say("page:   level " .. level .. ": up into " .. className(owner))
+                note("page:   level " .. level .. ": up into " .. className(owner))
                 node = owner
             end
         end
@@ -1217,7 +908,7 @@ local function pageOver(cells, list, background, given)
     class = class or loaded(BACKGROUNDS.islands)
     local bgPanel = host or panel
     local kind = className(bgPanel)
-    say("page: background goes into a " .. kind .. "; the real background is a " ..
+    note("page: background goes into a " .. kind .. "; the real background is a " ..
         ((inst and inst:IsValid()) and className(inst) or "missing") .. " in a " ..
         ((inst and inst:IsValid()) and className(inst.Slot) or "?"))
     local ok, problem = pcall(function()
@@ -1235,7 +926,7 @@ local function pageOver(cells, list, background, given)
                 slot:SetOffsets({ Left = 0, Top = 0, Right = 0, Bottom = 0 })
             end
             slot:SetZOrder(-10)
-            say("page: background slot " .. (copied and "copied from the real one" or "filled the panel"))
+            note("page: background slot " .. (copied and "copied from the real one" or "filled the panel"))
         elseif kind == "Overlay" then
             slot = bgPanel:AddChildToOverlay(back)
             pcall(function() slot:SetHorizontalAlignment(inst.Slot.HorizontalAlignment) end)
@@ -1245,25 +936,18 @@ local function pageOver(cells, list, background, given)
         end
         made[#made + 1] = back
         pcall(function() back:SetVisibility(3) end)             -- HitTestInvisible: the drag surface below must get the mouse
-        bar.back, bar.generic = back, generic
         local offset = generic.CameraOffset
-        say("page: the realm's camera offset is " .. tostring(offset.X) .. ", " .. tostring(offset.Y))
+        note("page: the realm's camera offset is " .. tostring(offset.X) .. ", " .. tostring(offset.Y))
         local set, why = pcall(function() back:SetCameraOffset(offset) end)
-        say("page: our background took that offset: " .. (set and "yes" or tostring(why)))
+        report(set, "page: our background took that offset: " .. (set and "yes" or tostring(why)))
         if inst and inst:IsValid() then hide(inst, "the real background") end
     end)
     if not ok then say("page: background failed: " .. tostring(problem)) end
-    hook(GENERIC .. ":RefreshBackgroundCameraOffset", function(context)
-        if not (bar and bar.back) then return end
-        local one = context:get()
-        pcall(function() bar.back:SetCameraOffset(one.CameraOffset) end)
-    end, true)
-
     -- The real mission markers show where this realm's frame is: anchors from one of them, and the middle of them all.
     local anchors
     local sx, sy, count = 0, 0, 0
     local counted, children = pcall(function() return markers:GetChildrenCount() end)
-    say("page: the realm's marker canvas (" .. className(markers) .. ") has " .. (counted and children or "?") .. " children")
+    note("page: the realm's marker canvas (" .. className(markers) .. ") has " .. (counted and children or "?") .. " children")
     for i = 0, (counted and children or 0) - 1 do
         pcall(function()
             local child = markers:GetChildAt(i)
@@ -1272,7 +956,7 @@ local function pageOver(cells, list, background, given)
                 local here = child.Slot:GetPosition()
                 sx, sy, count = sx + here.X, sy + here.Y, count + 1
                 anchors = anchors or child.Slot:GetAnchors()
-                if count <= 3 then say("page:   real mission marker at " .. here.X .. ", " .. here.Y) end
+                if count <= 3 then note("page:   real mission marker at " .. here.X .. ", " .. here.Y) end
             end
         end)
     end
@@ -1288,17 +972,17 @@ local function pageOver(cells, list, background, given)
     if realmValue == nil or realmValue == 0 then
         local name = className(realm)                          -- ERealmName: 1 Mainland, 2 Islands, 3 Other Dimensions
         realmValue = name:find("Mainland") and 1 or name:find("Islands") and 2 or name:find("OtherDimensions") and 3 or nil
-        say("page: realm value from the class name " .. name .. ": " .. tostring(realmValue))
+        note("page: realm value from the class name " .. name .. ": " .. tostring(realmValue))
     else
-        say("page: realm value read from a real marker: " .. tostring(realmValue))
+        note("page: realm value read from a real marker: " .. tostring(realmValue))
     end
     if fresh then realmValue = 4 end
     bar.pageRealm = realmValue
     local cx, cy = count > 0 and sx / count or 0, count > 0 and sy / count or 0
-    say("page: middle of the " .. count .. " real mission markers is " .. cx .. ", " .. cy)
+    note("page: middle of the " .. count .. " real mission markers is " .. cx .. ", " .. cy)
 
     if fresh then
-        say("page: our own realm: its marker canvas is used as it is")
+        note("page: our own realm: its marker canvas is used as it is")
     elseif host then
         markers = host
     else
@@ -1325,7 +1009,7 @@ local function pageOver(cells, list, background, given)
             made[#made + 1] = mine
             markers = mine
             replaced = true
-            say("page: own marker canvas put where the realm's was (a " .. kind2 .. ")")
+            note("page: own marker canvas put where the realm's was (a " .. kind2 .. ")")
         end)
         if not fine then say("page: no own marker canvas (" .. tostring(trouble) .. "): hiding the real markers one by one") end
         if not replaced then
@@ -1370,12 +1054,12 @@ local function pageOver(cells, list, background, given)
                 local set, why = pcall(function() toAdd:SetOwnedRealm(here) end)
                 pcall(function() readback = toAdd:GetOwnedRealm() end)
                 if i == 1 then
-                    say("page: marker realm set to " .. tostring(here) .. ": " .. (set and "ok" or tostring(why)) ..
+                    report(set, "page: marker realm set to " .. tostring(here) .. ": " .. (set and "ok" or tostring(why)) ..
                         "; reads back " .. tostring(readback))
                 end
                 pcall(function() toAdd:SetMissionLocked(false) end)   -- its state is the borrowed slot's: open it
                 pcall(function() toAdd:SetMissionHidden(false) end)
-                say("page: real marker for " .. one.name .. " (mission " .. one.number .. ") registered")
+                note("page: real marker for " .. one.name .. " (mission " .. one.number .. ") registered")
             end
         end)
         if not fine then say("page: marker " .. i .. " failed: " .. tostring(trouble)) end
@@ -1385,10 +1069,10 @@ local function pageOver(cells, list, background, given)
     pcall(function()
         local drag = widget.UMG_DragSurfaceMap
         local moved, why = pcall(function() drag:SetTargetPosition({ X = -cx, Y = -cy }, 0.25) end)
-        say("page: asked the drag surface to move the view to " .. (-cx) .. ", " .. (-cy) .. ": " ..
+        report(moved, "page: asked the drag surface to move the view to " .. (-cx) .. ", " .. (-cy) .. ": " ..
             (moved and "answered" or tostring(why)))
     end)
-    say("page: " .. #made .. " widget(s) added")
+    note("page: " .. #made .. " widget(s) added")
     return #made > 0 and made or nil
 end
 
@@ -1414,7 +1098,7 @@ local function gridOver(cells)
     local root = widget.WidgetTree and widget.WidgetTree.RootWidget
     if not (root and root:IsValid()) then return say("grid: the map's top widget was not found") end
     local kind = root:GetClass():GetFName():ToString()
-    say("grid: the map's top widget is a " .. kind)
+    note("grid: the map's top widget is a " .. kind)
     local grid = StaticConstructObject(StaticFindObject("/Script/UMG.UniformGridPanel"), widget)
     for i, one in ipairs(cells) do
         local slot = grid:AddChildToUniformGrid(one)           -- the row and column are the slot's
@@ -1435,7 +1119,7 @@ local function gridOver(cells)
     else
         return say("grid: no way yet to add to a " .. kind)
     end
-    say("grid: " .. #cells .. " cell(s) added over the map")
+    note("grid: " .. #cells .. " cell(s) added over the map")
     return grid
 end
 
@@ -1470,8 +1154,8 @@ function collapse()
     for _, one in ipairs(bar.currents or {}) do
         pcall(function() one.button:SetIsCurrent(one.was) end)
     end
-    bar.currents, bar.back, bar.generic, bar.page, bar.pageMarkers = {}, nil, nil, false, nil
-    bar.clicked, bar.selecting, bar.pageRealm = nil, nil, nil
+    bar.currents, bar.page, bar.pageMarkers = {}, false, nil
+    bar.selecting, bar.pageRealm = nil, nil
 end
 
 -- Ctrl+R keeps the screen but forgets what the script hid. The two containers the page hides whole are put back when
@@ -1501,7 +1185,7 @@ local REALM_CLASSES = {
     dimensions = "/Game/UI/MissionSelectMap/Realms/Maps/UMG_MapRealmOtherDimensions.UMG_MapRealmOtherDimensions_C",
 }
 local REALM_VALUE = 4
-local experiment = { enum = false, watched = false, ticks = 0 }
+local experiment = { enum = false, watched = false }
 
 -- Adds mission numbers of our own (200, 201, ...) to the game's ELevelNames, once. Returns the numbers that now exist.
 local NEW_FIRST = 200
@@ -1526,7 +1210,7 @@ local function newSlots(count)
             for n, attempt in ipairs(tries) do
                 local ok, why = pcall(attempt)
                 pcall(function() back = enum:GetNameByValue(value):ToString() end)
-                say("slots: add " .. name .. " = " .. value .. ", way " .. n .. ": " .. (ok and "no error" or tostring(why)) .. ", now reads " .. tostring(back))
+                note("slots: add " .. name .. " = " .. value .. ", way " .. n .. ": " .. (ok and "no error" or tostring(why)) .. ", now reads " .. tostring(back))
                 if back and back ~= "None" and back ~= "" then total = total + 1; break end
             end
         end
@@ -1565,6 +1249,7 @@ local function mapList(text)
 end
 
 local function realmState(container, why)
+    if not details then return end
     local function read(name)
         local ok, value = pcall(function() return container[name] end)
         return ok and tostring(value) or "?"
@@ -1573,7 +1258,7 @@ local function realmState(container, why)
     pcall(function() visible = tostring(container:GetVisibility()) end)
     local active = "?"
     pcall(function() active = className(container.Switcher:GetActiveWidget()) end)
-    say("realm4: state (" .. why .. "): currentRealm " .. read("currentRealm") .. ", desiredRealm " .. read("desiredRealm") ..
+    note("realm4: state (" .. why .. "): currentRealm " .. read("currentRealm") .. ", desiredRealm " .. read("desiredRealm") ..
         ", blackout " .. read("blackout") .. ", visibility " .. visible .. ", active realm widget " .. active)
 end
 
@@ -1584,12 +1269,12 @@ local function enterRealm4(made)
     pcall(function()
         local was = made:GetVisibility()
         made:SetVisibility(4)                                 -- SelfHitTestInvisible: no longer covers the drag surface
-        say("realm4: the realm widget's visibility was " .. tostring(was) .. ", set to 4 (clicks pass through it)")
+        note("realm4: the realm widget's visibility was " .. tostring(was) .. ", set to 4 (clicks pass through it)")
     end)
     bar.holding, bar.pageRealm = true, REALM_VALUE
     local text = experiment.text or (readFile(folder .. "mode.txt") or ""):lower()
     local ok, put = pcall(pageOver, nil, mapList(text), "real4", made)
-    say("realm4: put the diamonds in our realm: " .. (ok and (put and #put .. " widgets" or "nothing made") or tostring(put)))
+    report(ok and put, "realm4: put the diamonds in our realm: " .. (ok and (put and #put .. " widgets" or "nothing made") or tostring(put)))
     return ok
 end
 
@@ -1611,7 +1296,7 @@ local function realmExperiment(text)
             prefix = prefix or text:match("^(.-)::")
             last = last + 1
         end)
-        say("realm4: ERealmName has " .. last .. " entries: " .. table.concat(entries, ", "))
+        note("realm4: ERealmName has " .. last .. " entries: " .. table.concat(entries, ", "))
         if not has then
             local name = (prefix and (prefix .. "::") or "") .. "CustomRealms"
             local tries = {
@@ -1621,10 +1306,10 @@ local function realmExperiment(text)
             }
             for n, attempt in ipairs(tries) do
                 local ok, why = pcall(attempt)
-                say("realm4: InsertIntoNames, way " .. n .. ": " .. (ok and "no error" or tostring(why)))
+                note("realm4: InsertIntoNames, way " .. n .. ": " .. (ok and "no error" or tostring(why)))
                 local back
                 pcall(function() back = enum:GetNameByValue(REALM_VALUE):ToString() end)
-                say("realm4: value " .. REALM_VALUE .. " now reads as " .. tostring(back))
+                note("realm4: value " .. REALM_VALUE .. " now reads as " .. tostring(back))
                 if back and back ~= "None" and back ~= "" then has = true; break end
             end
         end
@@ -1646,15 +1331,15 @@ local function realmExperiment(text)
                 local k, v
                 pcall(function() k = key:get() end)
                 pcall(function() v = value:get():GetFullName() end)
-                say("realm4: MapRealmClasses has " .. tostring(k) .. " -> " .. tostring(v))
+                note("realm4: MapRealmClasses has " .. tostring(k) .. " -> " .. tostring(v))
             end)
         end)
         local ok, why = pcall(function() map:Add(REALM_VALUE, class) end)
-        say("realm4: MapRealmClasses:Add(" .. REALM_VALUE .. ", " .. path:match("[^/]+$") .. "): " ..
+        report(ok, "realm4: MapRealmClasses:Add(" .. REALM_VALUE .. ", " .. path:match("[^/]+$") .. "): " ..
             (ok and "no error" or tostring(why)))
         local found
         pcall(function() found = map:Find(REALM_VALUE) end)
-        say("realm4: MapRealmClasses:Find(" .. REALM_VALUE .. ") gives " .. tostring(found))
+        note("realm4: MapRealmClasses:Find(" .. REALM_VALUE .. ") gives " .. tostring(found))
         bar.mapAdded = ok
     end
 
@@ -1666,17 +1351,13 @@ local function realmExperiment(text)
         hook("/Game/UI/MissionSelectMap/Realms/UMG_MapRealms.UMG_MapRealms_C:SetRealmMap", function(context, one)
             local made
             pcall(function() made = one:get() end)
-            say("realm4: SetRealmMap: " .. (made and made:IsValid() and className(made) or tostring(made)))
+            note("realm4: SetRealmMap: " .. (made and made:IsValid() and className(made) or tostring(made)))
             if bar and bar.fresh and bar.fresh:IsValid() then
                 local want = className(made) == "UMG_MapRealmBase_C" and 4 or 1
                 local fine, trouble = pcall(function() bar.fresh:SetVisibility(want) end)
                 local now
                 pcall(function() now = bar.fresh:GetVisibility() end)
-                say("realm4: our canvas set to " .. want .. ": " .. (fine and "ok" or tostring(trouble)) .. ", reads " .. tostring(now))
-                pcall(function()
-                    local wid = FindFirstOf("UMG_MissionSelectMapWidget_C")
-                    if wid and wid:IsValid() then markerLevels(wid, "realm change") end
-                end)
+                report(fine, "realm4: our canvas set to " .. want .. ": " .. (fine and "ok" or tostring(trouble)) .. ", reads " .. tostring(now))
             end
             if bar and made and made:IsValid() then
                 local wid = FindFirstOf("UMG_MissionSelectMapWidget_C")
@@ -1686,13 +1367,9 @@ local function realmExperiment(text)
                 if bar then enterRealm4(made) else experiment.pending = made end   -- no tab bar record yet: add() will do it
             end
         end)
-        hook("/Game/UI/MissionSelectMap/Realms/UMG_MapRealms.UMG_MapRealms_C:SetCurrentRealm", function(context)
-            say("realm4: SetCurrentRealm")
-        end, true)
     end
     realmState(realms, "before asking")
     experiment.text = text
-    experiment.ticks = 0
     if not experiment.tickWatch then
         experiment.tickWatch = true
         hook("/Game/UI/MissionSelectMap/Realms/UMG_MapRealms.UMG_MapRealms_C:UpdateRealmSwitching", function(context)
@@ -1707,17 +1384,9 @@ local function realmExperiment(text)
                 if wish ~= bar.pageRealm then
                     pcall(function() container.desiredRealm = bar.pageRealm end)
                     bar.undone = (bar.undone or 0) + 1
-                    if bar.undone <= 3 then say("realm: a request for " .. tostring(wish) .. " was undone (held on " .. bar.pageRealm .. ")") end
+                    if bar.undone <= 3 then note("realm: a request for " .. tostring(wish) .. " was undone (held on " .. bar.pageRealm .. ")") end
                 end
             end
-            if experiment.ticks >= 5 then return end
-            experiment.ticks = experiment.ticks + 1
-            realmState(context:get(), "UpdateRealmSwitching " .. experiment.ticks)
-        end)
-        hook("/Game/UI/MissionSelectMap/Realms/UMG_MapRealms.UMG_MapRealms_C:GetOrCreateRealmMap", function(context, realmParam)
-            local asked
-            pcall(function() asked = realmParam:get() end)
-            say("realm4: GetOrCreateRealmMap(" .. tostring(asked) .. ")")
         end)
     end
     local ok, why = pcall(function() widget:SetDesiredRealm(REALM_VALUE) end)
@@ -1726,10 +1395,10 @@ local function realmExperiment(text)
         pcall(highlight)                       -- asking for realm 4 lights no game tab: light ours
     end
     realmState(realms, "right after asking")
-    say("realm4: SetDesiredRealm(" .. REALM_VALUE .. "): " .. (ok and "no error" or tostring(why)))
+    report(ok, "realm4: SetDesiredRealm(" .. REALM_VALUE .. "): " .. (ok and "no error" or tostring(why)))
     local now
     pcall(function() now = widget.CurrentRealm end)
-    say("realm4: the map widget's CurrentRealm reads " .. tostring(now))
+    note("realm4: the map widget's CurrentRealm reads " .. tostring(now))
     return ok
 end
 
@@ -1770,9 +1439,6 @@ local function expand()
             cells = {}
             bar.page = true
             pcall(highlight)
-            hook(SWITCHER .. ":OnRealmDesiredChanged", function()
-                if bar and bar.page then pcall(highlight, true) end
-            end, true)
         else
             if not ok then say("page failed: " .. tostring(made)) end
         end
@@ -1842,13 +1508,13 @@ local function addTabs(switcher, why)
     if bar and bar.mapAddress and mapAddress and bar.mapAddress ~= mapAddress then
         -- a new map screen (after a mission, say): the old page's widgets are gone and their memory may be reused, so
         -- nothing about them is kept, not the hidden list, our markers, nor the addresses we knew
-        say("a new map screen: the old page is forgotten")
+        note("a new map screen: the old page is forgotten")
         pcall(function() if bar.fresh and bar.fresh:IsValid() then bar.fresh:RemoveFromParent() end end)   -- our screen sits on the UI root, which stays
         bar = nil
         for key in pairs(ours) do ours[key] = nil end
     elseif bar and not (bar.box and bar.box:IsValid() and bar.box:GetAddress() == box:GetAddress()) then
         -- the same screen with its tab bar rebuilt: our page stays, only the buttons are new ones
-        say("the tab bar was rebuilt; the page is kept")
+        note("the tab bar was rebuilt; the page is kept")
         bar.tab = nil
     end
     local list = maps()
@@ -1865,7 +1531,7 @@ local function addTabs(switcher, why)
             if ok and text == "Custom Realms" then
                 ours[child:GetAddress()] = { kind = "tab" }
                 found = found or child
-                say("took over a tab left by an earlier run of this script")
+                note("took over a tab left by an earlier run of this script")
             elseif ok and names[text] then
                 pcall(function() child:RemoveFromParent() end)
             end
@@ -1898,17 +1564,8 @@ local function add(switcher, why)
     end
 end
 
--- The menu's own functions can only be watched once the game has loaded the menu.
-local function watchSwitcher()
-    if not loaded(SWITCHER) then return end
-    for _, name in ipairs({ "Construct", "SetMissionProgressComponent", "RefreshUnlockedRealms" }) do
-        hook(SWITCHER .. ":" .. name, function(context) add(context:get(), name) end, true)
-    end
-end
-
 hook("/Script/Dungeons.HintManager:OnMissionSelectOpened", function()
     disarm("the mission map was opened again")
-    watchSwitcher()
 end)
 hook("/Game/UI/MissionSelectMap/Realms/UMG_MapRealms.UMG_MapRealms_C:Construct", function(context)
     if not (readFile(folder .. "mode.txt") or ""):lower():find("realm4", 1, true) then return end
@@ -1916,14 +1573,12 @@ hook("/Game/UI/MissionSelectMap/Realms/UMG_MapRealms.UMG_MapRealms_C:Construct",
     local class = loaded(REALM_CLASSES.base)
     if not class then return end
     local ok, why = pcall(function() container.MapRealmClasses:Add(REALM_VALUE, class) end)
-    say("realm4: class for realm " .. REALM_VALUE .. " registered when the container was made: " .. (ok and "ok" or tostring(why)))
+    report(ok, "realm4: class for realm " .. REALM_VALUE .. " registered when the container was made: " .. (ok and "ok" or tostring(why)))
 end)
 
 hook("/Script/Dungeons.HintManager:OnMissionSelectOpened", function()
     pcall(sweepStale)
-    pcall(dumpLevels)
-    pcall(spyHooks)
-    pcall(rewardSpy)                    -- watch the reward steps on every map opening, so a real mission can be compared
+    pcall(variationHook)
     for _, switcher in ipairs(FindAllOf(SWITCHER_NAME) or {}) do pcall(add, switcher, "map opened") end
 end, true)
 
@@ -1940,14 +1595,4 @@ hook("/Script/Dungeons.MissionSelectorComponent:TryStartMissionSelection", funct
     if threat and threat >= 0 then last.threat = threat end
 end)
 
-NotifyOnNewObject("/Script/UMG.UserWidget", function(widget)
-    if hooked[SWITCHER .. ":Construct#after"] then return end
-    local ok, name = pcall(function() return widget:GetClass():GetFName():ToString() end)
-    if ok and name == SWITCHER_NAME then
-        say("the map's tab bar was made")
-        watchSwitcher()
-    end
-end)
-
-watchSwitcher()
 say("ready")

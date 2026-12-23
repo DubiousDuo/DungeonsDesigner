@@ -42,8 +42,8 @@ class Setup:
     def status(self):
         saved = load()
         gone = saved.get("content") and not has_files(saved["content"])
-        problem = self.state["problem"] or (f"The unpacked game files are no longer in {saved['content']}. "
-                                            "Unpack them again, or point to where they are now." if gone else None)
+        problem = self.state["problem"] or (f"The unpacked game files are missing from {saved['content']}. "
+                                            "Unpack them again, or choose their new folder." if gone else None)
         game = saved.get("game") or game_folder()
         return dict(self.state, problem=problem, game=game, hasKey=bool(saved.get("key")),
                     into=saved.get("content") or str(OWN_FILES / "Dungeons" / "Content"))
@@ -68,10 +68,10 @@ class Setup:
                 if not has_files(content):
                     content = content / "Dungeons" / "Content"
                 if not has_files(content):
-                    raise ValueError(f"No unpacked game files in {have} (looked for data\\lovika).")
+                    raise ValueError(f"There are no unpacked game files in {have}.")
             else:
                 if not game:
-                    raise ValueError("Say where the game is installed.")
+                    raise ValueError("Enter the game folder.")
                 key = key or saved.get("key", "")
                 secret = unpack.parse_key(key)
                 content = Path(into or OWN_FILES / "Dungeons" / "Content")
@@ -79,7 +79,7 @@ class Setup:
                               lambda done, total: self.state.update(done=done, total=total))
                 saved["key"] = key
                 if not has_files(content):
-                    raise ValueError("Unpacked, but the level files are not there.")
+                    raise ValueError("Unpacking finished, but the level files are missing.")
             saved["content"] = str(content.resolve())
             SETTINGS.write_text(json.dumps(saved, indent=1), encoding="utf-8")
             mods = unpack.find_paks(saved["game"])[0].parent / "~mods" if saved.get("game") else edits.find_mods_folder()

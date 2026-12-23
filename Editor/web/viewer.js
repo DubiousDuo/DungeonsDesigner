@@ -2,6 +2,15 @@
 const $ = id => document.getElementById(id);
 const canvas = $('view');
 const gl = canvas.getContext('webgl2');
+if (gl) {           // where a shader's settings are never changes, and a frame asks hundreds of times
+  const ask = gl.getUniformLocation.bind(gl), places = new Map();
+  gl.getUniformLocation = (shader, name) => {
+    if (!places.has(shader)) places.set(shader, new Map());
+    const known = places.get(shader);
+    if (!known.has(name)) known.set(name, ask(shader, name));
+    return known.get(name);
+  };
+}
 
 function status(text, part, bad) {
   if (bad && document.body.classList.contains('building')) $('toast').textContent = text;
@@ -196,7 +205,11 @@ const GLOWING = [
   [/^lit_redstone_ore$/, 9, RED],
   [/^magma$/, 3, FIERY],
 ];
-const glowOf = name => GLOWING.find(([match]) => match.test(name || ''));
+const glowsKnown = new Map();               // asked for every block, so kept by name
+const glowOf = name => {
+  if (!glowsKnown.has(name)) glowsKnown.set(name, GLOWING.find(([match]) => match.test(name || '')));
+  return glowsKnown.get(name);
+};
 const GLOW_SCALE = 1.7;            // light right beside the brightest of them; fitted by eye
 const shadow = { size: 0, texture: null, frame: null, matrix: new Float32Array(16), bias: 0, stale: true };
 let lampGrid = null, lampsStale = true, lampList = [];
@@ -443,12 +456,20 @@ const camera = { target: [0, 0, 0], yaw: Math.PI * 5 / 4, pitch: 0.95, distance:
 let dirty = true;
 
 // ---- loading ------------------------------------------------------------
+const fromBase64 = Uint8Array.fromBase64 ? text => Uint8Array.fromBase64(text) : text => {
+  const raw = atob(text), out = new Uint8Array(raw.length);
+  for (let i = 0; i < out.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+};
 async function inflate(b64) {
-  const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+  if (b64[0] === '=') return fromBase64(b64.slice(1));       // small things are sent as they are: sent() in server.py
+  const bytes = fromBase64(b64);
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'));
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
-const GONE = 'The kit stopped answering. Is its window still open? If not, run Open Viewer.bat again.';
+const GONE = 'Dungeons Designer has stopped. Open it again to continue.';
+// What the server says went wrong, as a sentence.
+const say = problem => problem[0].toUpperCase() + problem.slice(1) + (/[.!?]$/.test(problem) ? '' : '.');
 async function getJson(url) {
   const reply = await fetch(url).catch(() => { throw new Error(GONE); });
   const body = await reply.json();
@@ -572,8 +593,7 @@ function wireColour(level) {
   return [level ? f * 0.6 + 0.4 : 0.3, Math.max(0, f * f * 0.7 - 0.5), Math.max(0, f * f * 0.6 - 0.7)];
 }
 function tinted(picture, colour) {
-  const c = document.createElement('canvas'); c.width = c.height = 16;
-  const g = c.getContext('2d');
+  const [c, g] = smallCanvas();
   g.drawImage(picture, 0, 0, 16, 16);
   const image = g.getImageData(0, 0, 16, 16);
   for (let i = 0; i < image.data.length; i += 4) for (let k = 0; k < 3; k++) image.data[i + k] *= colour[k];
@@ -604,24 +624,42 @@ function stockKinds(stock) {
 }
 const pictureKey = p => JSON.stringify([p.id, p.faces, p.front, p.strip, p.outer, p.book, p.shape === 'wire' ? p.data : '']);
 let stockLayers = new Map();
+// A 16x16 picture to draw on. Its pixels are read back, so it is not to live on the graphics card.
+function smallCanvas() {
+  const c = document.createElement('canvas'); c.width = c.height = 16;
+  return [c, c.getContext('2d', { willReadFrequently: true })];
+}
+const pixelsKnown = new WeakMap();
+function pixelsOf(c) {
+  if (!pixelsKnown.has(c)) pixelsKnown.set(c, c.getContext('2d').getImageData(0, 0, 16, 16).data);
+  return pixelsKnown.get(c);
+}
+// Block pictures already read, by path: most maps share them, so the next map does not read them again.
+const blockImages = new Map(), blockPictures = new Map();
+function readOnce(kept, path, read) {
+  if (!kept.has(path)) kept.set(path, read(path).catch(error => { kept.delete(path); throw error; }));
+  return kept.get(path);
+}
+const blockImage = path => readOnce(blockImages, path, async () => {
+  const image = new Image();
+  image.src = '/tex/' + path.split('/').map(encodeURIComponent).join('/');
+  await image.decode();
+  return image;
+});
+const blockPicture = path => readOnce(blockPictures, path, async () => {
+  const image = await blockImage(path);
+  const [c, g] = smallCanvas(), side = Math.min(image.width, image.height);            // first frame of animations
+  g.drawImage(image, 0, 0, side, side, 0, 0, 16, 16);
+  return c;
+});
 async function loadTextures(palette, stock = tile?.stock || []) {
   const every = [...palette, ...stockKinds(stock)];
   const layers = [];                       // canvases, 16x16
   const byKey = new Map();
   const flat = colour => {
-    const c = document.createElement('canvas'); c.width = c.height = 16;
-    const g = c.getContext('2d');
+    const [c, g] = smallCanvas();
     g.fillStyle = colour; g.fillRect(0, 0, 16, 16);
     g.fillStyle = '#0004'; g.fillRect(0, 0, 16, 1); g.fillRect(0, 0, 1, 16);
-    return c;
-  };
-  const load = async path => {
-    const image = new Image();
-    image.src = '/tex/' + path.split('/').map(encodeURIComponent).join('/');
-    await image.decode();
-    const c = document.createElement('canvas'); c.width = c.height = 16;
-    const side = Math.min(image.width, image.height);            // first frame of animations
-    c.getContext('2d').drawImage(image, 0, 0, side, side, 0, 0, 16, 16);
     return c;
   };
   const wanted = new Map();
@@ -629,28 +667,26 @@ async function loadTextures(palette, stock = tile?.stock || []) {
   const strips = new Map();                  // water: every frame, as layers that follow each other
   for (const p of every) {
     if (!p.strip || strips.has(p.strip)) continue;
-    const image = new Image();
-    image.src = '/tex/' + p.strip.split('/').map(encodeURIComponent).join('/');
-    try { await image.decode(); } catch { continue; }
+    const image = await blockImage(p.strip).catch(() => null);
+    if (!image) continue;
     const frames = [];
     for (let n = 0; n < Math.floor(image.height / image.width); n++) {
-      const c = document.createElement('canvas'); c.width = c.height = 16;
-      c.getContext('2d').drawImage(image, 0, n * image.width, image.width, image.width, 0, 0, 16, 16);
+      const [c, g] = smallCanvas();
+      g.drawImage(image, 0, n * image.width, image.width, image.width, 0, 0, 16, 16);
       frames.push(c);
     }
     strips.set(p.strip, frames);
   }
-  await Promise.all([...wanted.keys()].map(async path => wanted.set(path, await load(path).catch(() => null))));
+  await Promise.all([...wanted.keys()].map(async path => wanted.set(path, await blockPicture(path).catch(() => null))));
   // the sprays of leaves round a bush are drawn twice as wide as a block: cut into four block-sized pictures
   const sprays = new Map();
   for (const path of new Set(every.map(p => p.outer).filter(Boolean))) {
-    const image = new Image();
-    image.src = '/tex/' + path.split('/').map(encodeURIComponent).join('/');
-    try { await image.decode(); } catch { continue; }
+    const image = await blockImage(path).catch(() => null);
+    if (!image) continue;
     const half = image.width / 2;
     sprays.set(path, [[0, 0], [1, 0], [0, 1], [1, 1]].map(([cx, cy]) => {      // left to right, top to bottom
-      const c = document.createElement('canvas'); c.width = c.height = 16;
-      c.getContext('2d').drawImage(image, cx * half, cy * half, half, half, 0, 0, 16, 16);
+      const [c, g] = smallCanvas();
+      g.drawImage(image, cx * half, cy * half, half, half, 0, 0, 16, 16);
       return c;
     }));
   }
@@ -660,9 +696,8 @@ async function loadTextures(palette, stock = tile?.stock || []) {
   };
   const books = new Map();
   for (const path of new Set(every.map(p => p.book).filter(Boolean))) {
-    const image = new Image();
-    image.src = '/tex/' + path.split('/').map(encodeURIComponent).join('/');
-    try { await image.decode(); } catch { continue; }
+    const image = await blockImage(path).catch(() => null);
+    if (!image) continue;
     books.set(path, image);
   }
   for (const p of every) {
@@ -687,8 +722,8 @@ async function loadTextures(palette, stock = tile?.stock || []) {
     if (books.has(p.book)) {                              // covers 6 x 10 pixels, pages 5 x 8, as the game cuts them
       p.pages = [[0, 0, 6, 10], [16, 0, 6, 10], [1, 11, 5, 8], [13, 11, 5, 8]].map(([x, y, w, h]) =>
         layer(`${p.book} ${x} ${y}`, () => {
-          const c = document.createElement('canvas'); c.width = c.height = 16;
-          c.getContext('2d').drawImage(books.get(p.book), x, y, w, h, 0, 0, w, h);
+          const [c, g] = smallCanvas();
+          g.drawImage(books.get(p.book), x, y, w, h, 0, 0, w, h);
           return c;
         }));
     }
@@ -706,7 +741,9 @@ async function loadTextures(palette, stock = tile?.stock || []) {
   gl.bindTexture(gl.TEXTURE_2D_ARRAY, textureArray);
   const count = Math.max(1, layers.length);
   gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 5, gl.RGBA8, 16, 16, count);
-  layers.forEach((c, i) => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, 16, 16, 1, gl.RGBA, gl.UNSIGNED_BYTE, c));
+  const all = new Uint8Array(count * 1024);                 // all of them in one go: each by itself costs as much
+  layers.forEach((c, i) => all.set(pixelsOf(c), i * 1024));
+  gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, 0, 16, 16, count, gl.RGBA, gl.UNSIGNED_BYTE, all);
   gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
   gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST_MIPMAP_LINEAR);
   gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
@@ -995,7 +1032,10 @@ class Builder {
       gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, size, gl.FLOAT, false, 28, offset);
     });
     const index = new Uint32Array(this.quads * 6);
-    for (let q = 0; q < this.quads; q++) index.set([0, 1, 2, 0, 2, 3].map(k => q * 4 + k), q * 6);
+    for (let q = 0, i = 0; q < this.quads * 4; q += 4) {
+      index[i++] = q; index[i++] = q + 1; index[i++] = q + 2;
+      index[i++] = q; index[i++] = q + 2; index[i++] = q + 3;
+    }
     const indices = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, index, gl.STATIC_DRAW);
     gl.bindVertexArray(null);
@@ -1027,10 +1067,16 @@ function changedChunks(across, along) {
 function filler([sx, sy, sz], ids, data, lookup) {
   const dataAt = i => (data[i >> 1] >> (i & 1 ? 0 : 4)) & 15;
   const infoAt = i => ids[i] ? lookup.get(ids[i] * 16 + dataAt(i)) : null;
-  // does the block at i hide the face of a neighbour?
+  // does the block at i hide the face of a neighbour? Asked for every side of every block, so kept for each kind
+  const hiding = [];
   const hides = i => {
-    const p = infoAt(i);
-    return !!p && (p.shape === 'cube' || p.shape === 'log') && !SEE_THROUGH.test(p.name || '');
+    if (!ids[i]) return false;
+    const key = ids[i] * 16 + dataAt(i);
+    if (hiding[key] === undefined) {
+      const p = lookup.get(key);
+      hiding[key] = !!p && (p.shape === 'cube' || p.shape === 'log') && !SEE_THROUGH.test(p.name || '');
+    }
+    return hiding[key];
   };
   const joinsTo = (x, z, y, shape) => SIDES.map(([dx, dz]) => {
     const nx = x + dx, nz = z + dz;
@@ -1252,7 +1298,7 @@ async function learnBlocks() {
   }
   unknownBlocks.clear();
   if (added) await loadTextures(tile.palette);
-  if (strange.length) status(`Not drawn, unknown block ${strange.join(', ')}`, undefined, true);
+  if (strange.length) status(`Unknown blocks, not shown: ${strange.join(', ')}`, undefined, true);
   return added;
 }
 
@@ -1712,19 +1758,18 @@ function pose(mesh, frame) {
   }
   const rest = motion.positions;
   for (let v = 0; v < rest.length / 3; v++) {
-    const x = rest[v * 3], y = rest[v * 3 + 1], z = rest[v * 3 + 2], point = [0, 0, 0];
-    let total = 0;
+    const x = rest[v * 3], y = rest[v * 3 + 1], z = rest[v * 3 + 2];
+    let total = 0, px = 0, py = 0, pz = 0;
     for (let k = 0; k < 4; k++) {
       const weight = motion.weights[v * 4 + k];
       if (!weight) continue;
       const at = motion.bones[v * 4 + k] * 12;
       total += weight;
-      for (let r = 0; r < 3; r++) {
-        const row = at + r * 4;
-        point[r] += weight * (carried[row] * x + carried[row + 1] * y + carried[row + 2] * z + carried[row + 3]);
-      }
+      px += weight * (carried[at] * x + carried[at + 1] * y + carried[at + 2] * z + carried[at + 3]);
+      py += weight * (carried[at + 4] * x + carried[at + 5] * y + carried[at + 6] * z + carried[at + 7]);
+      pz += weight * (carried[at + 8] * x + carried[at + 9] * y + carried[at + 10] * z + carried[at + 11]);
     }
-    if (total) mover.data.set(mover.move(point.map(n => n / total)), v * 5);
+    if (total) mover.data.set(mover.move([px / total, py / total, pz / total]), v * 5);
   }
   gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buffers[0]);
   gl.bufferSubData(gl.ARRAY_BUFFER, 0, mover.data);
@@ -1936,6 +1981,22 @@ function drawArrows(centre, ways, long) {
   }
 }
 
+// The arrow at the mouse while something is dragged (a prefab, a model or a region), pointing the way it is going.
+// What counts is the last bit of the way, about 3% of the screen's height, so it turns soon after the mouse does and
+// does not shake. trailDrag(null): the mouse has let go.
+let dragTrail = null;
+function trailDrag(point) {
+  dirty = true;
+  if (!point) { dragTrail = null; return; }
+  const high = Math.hypot(...sub(point, basis().eye)) * Math.tan(FOV / 2) * 2, lately = high * 0.03;   // the screen's height there
+  dragTrail ??= { at: point, sum: [0, 0, 0], way: null };
+  const step = sub(point, dragTrail.at), keep = Math.exp(-Math.hypot(...step) / lately);
+  dragTrail.sum = dragTrail.sum.map((v, k) => v * keep + step[k]);
+  dragTrail.at = point;
+  dragTrail.long = high * 0.16;
+  if (Math.hypot(...dragTrail.sum) > lately * 0.4) dragTrail.way = unit(dragTrail.sum);
+}
+
 function draw(now = performance.now()) {
   requestAnimationFrame(draw);
   const scale = devicePixelRatio * $('resolution').value;
@@ -1988,6 +2049,7 @@ function draw(now = performance.now()) {
   // water comes last, over everything solid, models included
   drawModels(m, cut);
   if (around) drawModels(m, cut, false, around.models);
+  if (typeof madeMeshes !== 'undefined') drawModels(m, cut, false, madeMeshes);      // regions.js: gates, levers and the like
   if (carry) drawModels(m, cut, false, lifted.models, carry.models);
   const marks = !building || typeof selectionLine === 'undefined' ? []
     : [selected() && selectionLine, pasteGhost?.at && pasteGhost.line].filter(Boolean);
@@ -2065,6 +2127,10 @@ function draw(now = performance.now()) {
     const { low, size } = boxOf(picked, ghost || placeOf(picked));
     drawArrows([low[0] + size[0] / 2, low[1] + size[1] + 2, low[2] + size[2] / 2],
                [[[0,0,-1], [1,0,0], [0,0,1], [-1,0,0]][(chosen.turn || 0) % 4]], Math.max(4, Math.min(size[0], size[2]) * 0.7));
+  }
+  if (dragTrail?.way) {                 // just ahead of the mouse
+    const { at, way, long } = dragTrail;
+    drawArrows(at.map((v, k) => v + way[k] * long * 0.65), [way], long);
   }
   if (editing && marker) {
     gl.uniform3fv(gl.getUniformLocation(lineShader, 'tint'), marker.tint);
@@ -2152,13 +2218,13 @@ function showPicked() {
   $('picked').textContent = thing
     ? `${together(picked).map(k => tile.movable[k].label).join(' + ')} (${thing.kind === 'piece' ? `piece from ${thing.group}`
         : thing.kind + (thing.kind === 'shop' ? ', with its blocks' : '')}${thing.turn ? `, turned ${thing.turn * 90}°` : ''})`
-    : 'Click a shop, chest, region or door to pick it.';
+    : 'Click a shop, chest, region or door to select it.';
   $('position').hidden = !thing;
   if (thing) [$('atX').value, $('atY').value, $('atZ').value] = ghost || placeOf(picked);
   const count = tile ? Object.keys(tile.moved).length : 0, copied = tile ? Object.keys(tile.copies).length : 0;
   const blocks = tile ? Object.keys(tile.edited || {}).length : 0;
   const done = [count && `${count} moved`, copied && `${copied} added`, blocks && `${blocks} blocks changed`].filter(Boolean);
-  $('changes').textContent = done.length ? `${done.join(', ')} in this tile (saved)` : 'Nothing changed in this tile.';
+  $('changes').textContent = done.length ? `Saved: ${done.join(', ')}` : 'No changes in this map yet.';
   $('copy').disabled = !(thing && ['shop', 'piece', 'object', 'prop'].includes(thing.kind));
   $('removeCopy').disabled = !(picked && (tile.copies[picked] || ['object', 'prop'].includes(thing?.kind)));
   $('turn').disabled = !(thing && thing.kind === 'piece');
@@ -2302,7 +2368,7 @@ async function liftOut(h, area) {
     h.out = true;
     await rebuild();
   } catch (error) {
-    status(`Could not lift it: ${error.message}`, undefined, true);
+    status(`Could not pick it up: ${error.message}`, undefined, true);
   }
 }
 
@@ -2359,7 +2425,7 @@ async function commit({ moved, copies, edited = tile.edited }, remember = true, 
     await saving;
     const near = [camera.target[0], camera.target[2]];           // where a new piece should turn up
     const reply = await request('/api/edit', { group: tile.group, id: tile.id, moves: moved, copies, add, near, turn, face, edited });
-    if (reply.problem) { status(`Can't do that: ${reply.problem}`, undefined, true); return false; }
+    if (reply.problem) { status(say(reply.problem), undefined, true); return false; }
     if (remember) { past.push(changes()); future = []; }
     tile.moved = reply.moved;
     tile.copies = reply.copies;
@@ -2374,10 +2440,10 @@ async function commit({ moved, copies, edited = tile.edited }, remember = true, 
     for (const area of tile.prefabs) area.pos = tile.regions[area.region].pos;
     for (const copy of Object.values(tile.copies)) if (copy.of.startsWith('piece:')) await loadPiece(copy.of);
     applyPrefabs();
-    const faces = await buildMesh();
+    await buildMesh();
     await buildModels();
     buildOutlines();
-    status(`${tile.id}: ${faces.toLocaleString()} faces`);
+    status('Saved.');
     done = true;
     return true;
   } catch (error) {
@@ -2508,12 +2574,14 @@ canvas.addEventListener('pointermove', e => {
   const at = onLevel(e, carrying.from[1]);
   if (!at) return;
   const [x, y, z] = carrying.from;
+  trailDrag([at[0], y, at[1]]);
   aim([x + Math.round(at[0] - carrying.grip[0]), y, z + Math.round(at[1] - carrying.grip[1])]);
   pickUp();
 });
 canvas.addEventListener('pointerup', () => {
   if (!carrying) return;
   carrying = null;
+  trailDrag(null);
   commitGhost();
 });
 
@@ -2605,7 +2673,7 @@ async function findPieces() {
   if (catalogueFor !== of) {
     catalogueFor = of;
     catalogue = null;
-    $('pieceCount').textContent = 'Reading the list of pieces…';
+    $('pieceCount').textContent = 'Loading pieces…';
     try {
       const reply = await getJson(`/api/pieces?group=${encodeURIComponent(tile.group)}&id=${encodeURIComponent(tile.id)}`);
       if (catalogueFor === of) catalogue = reply.pieces;
@@ -2617,7 +2685,7 @@ async function findPieces() {
   $('pieceCount').textContent = `${found.length} of ${catalogue.length} pieces${found.length > 40 ? ', first 40 shown' : ''}`;
   $('pieceList').replaceChildren(...found.slice(0, 40).map(p => {
     const button = document.createElement('button'), size = document.createElement('small');
-    size.textContent = `${p.group} · ${p.size.join('×')}${p.repainted ? ' · textures differ here' : ''}`;
+    size.textContent = `${p.group} · ${p.size.join('×')}${p.repainted ? ' · looks different here' : ''}`;
     button.append(p.id, size);
     button.onclick = () => { button.blur(); if (ghost) commitGhost(); if (!loading) commit(changes(), true, p.key); };
     return button;
@@ -2638,7 +2706,7 @@ function removePicked() {                       // only what has been added: the
     commit({ moved, copies: tile.copies });
     return;
   }
-  if (!tile.copies[picked]) return note('That is part of the map and cannot be removed. Only pieces you added and objects can.', true);
+  if (!tile.copies[picked]) return note('That belongs to the map. Only objects and pieces you added can be removed.', true);
   clearTimeout(nudgeTimer);
   carrying = null;
   const copies = { ...tile.copies };
@@ -2652,21 +2720,28 @@ function note(text, bad) {
   $('buildNote').textContent = text;
   $('buildNote').className = bad ? 'bad' : '';
 }
+const HELPER = 'RewardFix (a small .dll) was added so the map can give a reward. "Uninstall mod" removes it.';
 $('build').onclick = async () => {
   const own = tile?.group.startsWith('my_') ? tile.group : undefined;   // a new map goes where Creeper Woods is
   note('Building…');
   try {
     await saving;
     const reply = await request('/api/build', { own });
-    if (reply.problem) note(`Not built: ${reply.problem}.`, true);
-    else if (reply.installed && own) note('Your map is in the game. Restart the game, then pick Creeper Woods on the '
-      + 'mission map to play it. "Uninstall mod" gives the real one back.'
-      + (reply.dll ? ' It also put a small reward helper (RewardFix, a .dll) in the game\'s UE4SS Mods folder, so your map can pay a reward; '
-        + 'it is taken out with the mod.' : '') + (reply.notes || []).map(n => ' ' + n).join(''));
-    else if (reply.installed) note(`In the game folder: ${reply.installed}. Start the game (restart it if it was open).`);
-    else note(`Built: ${reply.built}. The game folder wasn't found, so copy it into Paks\\~mods yourself.`);
+    if (reply.problem) note(say(reply.problem), true);
+    else if (reply.installed && own) note(['Done. Your map now replaces Creeper Woods. Restart the game to play it.',
+      reply.dll && HELPER, ...(reply.notes || [])].filter(Boolean).join('\n'));
+    else if (reply.installed) note(['Done. Your mod is in the game. Restart the game to see it.', ...(reply.notes || [])].join('\n'));
+    else note(`Built, but the game folder wasn't found. Copy this file into Paks\\~mods: ${reply.built}`);
   } catch (error) { note(error.message, true); }
 };
+// The guide, at one of its headings (#gates, #maps…) or from the top.
+function openGuide(at = '') {
+  held.clear();
+  $('guidePage').src = `/guide?${Date.now()}${at && `#${at}`}`;       // loaded afresh, so the section flashes each time
+  $('guideBox').showModal();
+}
+$('openGuide').onclick = () => openGuide();
+$('guideClose').onclick = () => $('guideBox').close();
 $('newMap').onclick = () => {
   held.clear();
   $('newMapName').value = $('newMapNote').textContent = '';
@@ -2683,7 +2758,7 @@ $('newMapMake').onclick = async event => {
     const size = $('newMapSize').value === 'custom' ? [$('newMapX').value, $('newMapY').value, $('newMapZ').value].map(Number)
       : $('newMapSize').value.split(',').map(Number);
     const reply = await request('/api/newmap', { name: $('newMapName').value, size });
-    if (reply.problem) return $('newMapNote').textContent = `Not made: ${reply.problem}.`;
+    if (reply.problem) return $('newMapNote').textContent = say(reply.problem);
     all = (await getJson('/api/tiles')).tiles;
     $('newMapBox').close();
     $('search').value = '';
@@ -2694,25 +2769,265 @@ $('newMapMake').onclick = async event => {
     await open(reply.group, reply.id);
   } catch (error) { $('newMapNote').textContent = error.message; }
 };
+// ---- maps made with the older tools ----
+function importNote(text, bad) {
+  $('importNote').textContent = text;
+  $('importNote').style.color = bad ? '#ff8f8f' : '';
+}
+let importing = false;
+async function showImports() {
+  const { imports } = await getJson('/api/imports');
+  const title = document.createElement('div');
+  title.textContent = imports.length ? 'Imported maps' : '';
+  $('importList').replaceChildren(title, ...imports.map(one => {
+    const row = document.createElement('div'), name = document.createElement('span'), out = document.createElement('button');
+    const play = document.createElement('button');
+    play.type = 'button';
+    play.textContent = 'Put in the game';
+    play.title = 'Adds it to Custom Realms, with your changes.';
+    play.onclick = () => playImport(one);
+    row.style.cssText = 'display:flex;gap:8px;align-items:center;margin-top:4px';
+    name.style.cssText = 'flex:1;overflow-wrap:anywhere';
+    name.textContent = `${one.levels.join(', ') || one.label} (from ${one.from})`;
+    out.type = 'button';
+    out.textContent = 'Remove';
+    out.title = 'Removes it from the Designer. Your download is kept.';
+    out.onclick = () => dropImport(one);
+    row.append(name, play, out);
+    return row;
+  }));
+  $('importOther').hidden = !imports.length;
+}
+// The lists again, after a map came in or went.
+async function mapsChanged() {
+  all = (await getJson('/api/tiles')).tiles;
+  await listMissions();
+  await showImports();
+  showList();
+}
+async function whileImporting(work) {
+  if (importing) return;
+  importing = $('importGo').disabled = true;
+  try {
+    await saving;
+    while (loading) await new Promise(done => setTimeout(done, 200));       // another map is still coming in
+    await work();
+  } catch (error) { importNote(error.message, true); }
+  importing = $('importGo').disabled = false;
+}
+// What to tell about an imported map that is in the game now.
+function inTheGame(reply) {
+  const names = reply.maps.map(one => one.name).join(', ');
+  return [`Done. In the game: ${names}.`,
+    'Start the game with the Dungeons Mod Manager, then choose Custom Realms on the mission map.',
+    reply.keptId ? 'If a map sends you back to camp, turn on Compatibility mode under Import a map and put it in again.' : '',
+    reply.dll ? HELPER : '',
+    ...(reply.notes || [])].filter(Boolean).join('\n');
+}
+const playImport = one => whileImporting(async () => {
+  importNote('Building…');
+  const reply = await request('/api/playimport', { label: one.label, keepId: !$('importNoId').checked });
+  if (reply.problem) return importNote(say(reply.problem), true);
+  importNote(inTheGame(reply));
+});
+const dropImport = one => whileImporting(async () => {
+  importNote('Removing…');
+  const reply = await request('/api/unimport', { label: one.label });
+  if (reply.problem) return importNote(say(reply.problem), true);
+  await mapsChanged();
+  importNote(`Removed ${one.levels.join(', ') || one.label}. Your changes are kept in case you import it again.`);
+  if (!tile) return;
+  const still = all.find(t => t.group === tile.group && t.id === tile.id) || all.find(t => t.id === 'lobby001') || all[0];
+  if (still) await openAlone(still.group, still.id);        // the pictures of what is open are asked for again
+});
+$('importMap').onclick = () => {
+  held.clear();
+  importNote('');
+  $('importFile').value = '';
+  $('importBox').showModal();
+  showImports().catch(error => importNote(error.message, true));
+};
+$('importClose').onclick = () => $('importBox').close();
+$('importGo').onclick = () => whileImporting(async () => {
+  const file = $('importFile').files[0];
+  if (!file) return importNote('Choose a .pak or .zip file first.', true);
+  importNote(`Reading ${file.name}…`);
+  const sent = await fetch(`/api/import?name=${encodeURIComponent(file.name)}`,
+    { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file })
+    .catch(() => { throw new Error(GONE); });
+  const reply = await sent.json();
+  if (reply.error || reply.problem) return importNote(say(reply.error || reply.problem), true);
+  await mapsChanged();
+  const levels = reply.made.flatMap(one => one.levels), labels = new Set(reply.made.map(one => one.label));
+  const kept = reply.made.reduce((sum, one) => sum + one.kept, 0), mine = all.filter(t => labels.has(t.imported));
+  importNote([`Done. Imported ${levels.join(', ')}. Search the list for "imported" to find it again.`,
+    kept && `${kept} files were skipped because the game already has them. It may look slightly different here.`,
+    ...reply.problems.map(problem => `Skipped: ${say(problem)}`)].filter(Boolean).join('\n'));
+  await openWholeMap(levels[0]);
+  if (!around && mine.length) await openAlone(mine[0].group, mine[0].id);     // it could not be laid out
+});
+// ---- maps out of Minecraft worlds and building files ----
+let mcWorlds = [], mcKitPack = '';
+const mcNumbers = ['mcX1', 'mcZ1', 'mcX2', 'mcZ2'];
+function mcNote(text, bad) {
+  $('mcNote').textContent = text;
+  $('mcNote').style.color = bad ? '#ff8f8f' : '';
+}
+const mcChosen = () => mcWorlds[Number($('mcWorld').value)];       // none while a file is chosen
+function mcOptions(select, pairs) {
+  $(select).replaceChildren(...pairs.map(([value, text, off]) => {
+    const option = new Option(text, value);
+    option.disabled = !!off;
+    return option;
+  }));
+}
+function mcCount() {
+  const [x1, z1, x2, z2] = mcNumbers.map(id => $(id).value === '' ? NaN : Number($(id).value));
+  const wide = Math.abs(x2 - x1) + 1, deep = Math.abs(z2 - z1) + 1;
+  $('mcCount').textContent = wide > 0 && deep > 0 ? `${wide} × ${deep} blocks${Math.max(wide, deep) > 400 ? ' (the limit is 400)' : ''}.` : '';
+}
+// The numbers for the chosen part of the world.
+function mcFill() {
+  const world = mcChosen(), spot = $('mcSpot').value;
+  if (!world) return;
+  $('mcSize').disabled = !['player', 'spawn'].includes(spot);
+  if (spot.startsWith('area')) {
+    const area = world.areas[Number(spot.slice(4))];
+    [area.from[0], area.from[2], area.to[0], area.to[2]].forEach((v, i) => { $(mcNumbers[i]).value = v; });
+    $('mcLow').value = area.from[1];
+    $('mcHigh').value = area.to[1];
+  } else if (spot !== 'own') {
+    const [x, y, z] = spot === 'player' ? world.player : world.spawn, half = Number($('mcSize').value) / 2;
+    [x - half, z - half, x + half - 1, z + half - 1].forEach((v, i) => { $(mcNumbers[i]).value = v; });
+    const under = $('mcPlace').value === 'nether';                   // its roof would hide everything
+    $('mcLow').value = '';
+    $('mcHigh').value = under ? y + 12 : '';
+  }
+  mcCount();
+}
+function mcParts() {
+  const world = mcChosen(), here = $('mcPlace').value;
+  if (!world) return;
+  mcOptions('mcSpot', [...world.areas.map((area, i) => [`area${i}`, `Mod Kit area: ${area.name}`]),
+    ...(world.player && world.player[3] === here ? [['player', 'Around your player']] : []),
+    ...(here === 'overworld' ? [['spawn', 'Around the spawn point']] : []), ['own', 'Custom']]);
+  mcFill();
+}
+function mcPack() {
+  if (mcKitPack) $('mcPack').value = $('mcKit').checked ? mcKitPack : $('mcPack').options[0].value;
+}
+function mcPick() {
+  const kind = $('mcWorld').value, world = mcChosen();
+  $('mcFolderRow').hidden = kind !== 'folder';
+  $('mcFileRow').hidden = kind !== 'file';
+  $('mcArea').hidden = !world;
+  mcNote('');
+  if (!world) return;
+  mcOptions('mcPlace', world.places.map(place => [place, { overworld: 'Overworld', nether: 'The Nether', end: 'The End' }[place]]));
+  if (world.player && world.places.includes(world.player[3])) $('mcPlace').value = world.player[3];
+  $('mcPlaceRow').hidden = world.places.length < 2;
+  $('mcName').value = world.name.slice(0, 40);
+  $('mcKit').checked = !!world.areas.length;
+  mcPack();
+  mcParts();
+}
+function mcList(chosen) {
+  mcOptions('mcWorld', [['', 'Choose…'], ['file', 'Building file (.schem, .schematic, .litematic, .nbt)'], ['folder', 'World in another folder…'],
+    ...mcWorlds.map((world, i) => [i, `${world.name} (${world.version}${world.owner === 'Minecraft' ? '' : `, ${world.owner}`})`
+      + (world.problem ? `: ${world.problem}` : ''), world.problem])]);
+  $('mcWorld').value = chosen;
+}
+$('fromMinecraft').onclick = async () => {
+  held.clear();
+  $('mcBox').showModal();
+  if (mcWorlds.length) return;                    // what was chosen before is still there
+  mcNote('Looking for worlds…');
+  try {
+    const found = await getJson('/api/minecraft');
+    mcWorlds = found.worlds;
+    mcKitPack = found.kitPack;
+    mcOptions('mcPack', found.packs.map((pack, i) => [pack, pack + (i ? '' : ' (closest to Minecraft)')]));
+    mcList('');
+    mcPick();
+    if (!mcWorlds.length) mcNote('No worlds found. Choose a building file or another folder.');
+  } catch (error) { mcNote(error.message, true); }
+};
+$('mcClose').onclick = () => $('mcBox').close();
+$('mcWorld').onchange = mcPick;
+$('mcPlace').onchange = mcParts;
+$('mcSpot').onchange = $('mcSize').onchange = mcFill;
+$('mcKit').onchange = mcPack;
+for (const id of mcNumbers) $(id).oninput = () => { $('mcSpot').value = 'own'; $('mcSize').disabled = true; mcCount(); };
+$('mcFile').onchange = () => {
+  const file = $('mcFile').files[0];
+  if (file) $('mcName').value = file.name.replace(/\.[^.]*$/, '').slice(0, 40);
+};
+$('mcFolder').onchange = async () => {
+  try {
+    const { worlds } = await getJson(`/api/minecraft?folder=${encodeURIComponent($('mcFolder').value)}`);
+    if (!worlds.length) return mcNote('That isn\'t a Minecraft world. Choose the folder with level.dat in it.', true);
+    if (worlds[0].problem) return mcNote(say(worlds[0].problem), true);
+    mcWorlds = [worlds[0], ...mcWorlds.filter(world => world.folder !== worlds[0].folder)];
+    mcList('0');
+    mcPick();
+  } catch (error) { mcNote(error.message, true); }
+};
+$('mcGo').onclick = async () => {
+  const world = mcChosen(), file = $('mcWorld').value === 'file' && $('mcFile').files[0];
+  if (!world && !file) return mcNote('Choose a world or a file first.', true);
+  const about = { name: $('mcName').value, kit: $('mcKit').checked, pack: $('mcPack').value };
+  mcNote('Reading the blocks…');
+  $('mcGo').disabled = true;
+  try {
+    let reply;
+    if (world) {
+      const [x1, z1, x2, z2] = mcNumbers.map(id => $(id).value);
+      reply = await request('/api/minecraft', { ...about, world: world.folder, place: $('mcPlace').value, from: [x1, z1], to: [x2, z2],
+        low: $('mcLow').value, high: $('mcHigh').value });
+    } else {
+      const sent = await fetch(`/api/minecraftfile?${new URLSearchParams({ file: file.name, name: about.name, pack: about.pack, kit: about.kit ? 1 : 0 })}`,
+        { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file }).catch(() => { throw new Error(GONE); });
+      reply = await sent.json();
+      if (reply.error) throw new Error(reply.error);
+    }
+    if (reply.problem) return mcNote(say(reply.problem), true);
+    mcNote('Opening it…');
+    all = (await getJson('/api/tiles')).tiles;
+    $('search').value = '';
+    around?.drop();
+    around = null;
+    $('wholeMap').value = '';
+    while (loading) await new Promise(done => setTimeout(done, 200));       // another map is still coming in
+    await open(reply.group, reply.id);
+    const part = how => reply.changed.filter(one => one.how === how);
+    const words = (list, tell, most) => list.slice(0, most).map(tell).join(', ') + (list.length > most ? ` and ${list.length - most} more kinds` : '');
+    mcNote([`Done. "${about.name}" is open: ${reply.size.join(' × ')} blocks.`,
+      `About ${reply.reach}% of it can be reached from the start. If that is too little, move the Player start region.`,
+      ...reply.notes,
+      part('like').length && `Swapped for the closest match: ${words(part('like'), one => `${one.name} → ${one.to}`, 8)}.`,
+      part('unknown').length && `Unknown, best guess: ${words(part('unknown'), one => `${one.name} → ${one.to}`, 6)}.`,
+      part('out').length && `Left out: ${words(part('out'), one => one.name, 8)}.`,
+      'Mobs, items and chest contents are not included. Press "Build as its own map" to play it.'].filter(Boolean).join('\n'));
+  } catch (error) { mcNote(error.message, true); } finally { $('mcGo').disabled = false; }
+};
 $('buildOwn').onclick = async () => {
   if (!tile) return note('Open a map first.', true);
   note('Building…');
   try {
     await saving;
     const reply = await request('/api/buildown', { group: tile.group, id: tile.id, mission: around?.mission });
-    if (reply.problem) return note(`Not built: ${reply.problem}.`, true);
-    const shared = (reply.shared ? ' Moved props and objects live in files the real map shares, so they show there too.' : '');
-    note(`Your map is in the game. Restart the game, then pick ${reply.mission} on the mission map to play it. `
-      + `"Uninstall mod" gives the real one back.${shared}`
-      + (reply.dll ? ' It also put a small reward helper (RewardFix, a .dll) in the game\'s UE4SS Mods folder, so your map can pay a reward; it is taken out with the mod.' : '')
-      + (reply.notes || []).map(n => ' ' + n).join(''));
+    if (reply.problem) return note(say(reply.problem), true);
+    if (reply.maps) return note(inTheGame(reply));
+    note(['Done. Your map is in the game. Restart the game, then choose Custom Realms on the mission map.',
+      reply.shared && 'Objects you moved also move in the original map.', reply.dll && HELPER, ...(reply.notes || [])]
+      .filter(Boolean).join('\n'));
   } catch (error) { note(error.message, true); }
 };
 $('unbuild').onclick = async () => {
   try {
     const reply = await request('/api/unbuild');
-    if (reply.problem) note(reply.problem, true);
-    else note(reply.removed ? 'Taken out of the game. Your moves are still saved here.' : 'The mod is not in the game.');
+    if (reply.problem) note(say(reply.problem), true);
+    else note(reply.removed ? 'Removed from the game. Your work here is kept.' : 'There is nothing of yours in the game.');
   } catch (error) { note(error.message, true); }
 };
 
@@ -2919,7 +3234,7 @@ function showHelp() {
     line += ` · Drag the picked thing or use ${k('nudgeUp')} ${k('nudgeLeft')} ${k('nudgeDown')} ${k('nudgeRight')}: move · ${k('raise')} / ${k('lower')}: height · ${k('turn')}: turn a piece · ${k('remove')} / Backspace: remove an added one · ${k('undo')} / ${k('redo')}: undo, redo · ${k('letGo')}: let go`;
   }
   $('help').textContent = line;
-  $('turn').title = `Turn the picked piece a quarter (${k('turn')}). All copies of a piece face the same way`;
+  $('turn').title = `Quarter turn (${k('turn')}). Turns every copy of the piece`;
 }
 let flySpeed = 16;                       // game mode, blocks a second
 const MAX_PITCH = 1.5607;
@@ -3185,12 +3500,13 @@ function showList() {
   const words = $('search').value.toLowerCase().split(/\s+/).filter(Boolean);
   // with a whole map open and nothing searched for, the list is its tiles, in order
   const listed = around && !words.length ? around.list : all;
-  const found = listed.filter(t => words.every(w => `${t.group} ${t.id} ${t.name || ''}`.toLowerCase().includes(w)));
+  const found = listed.filter(t => words.every(w => `${t.group} ${t.id} ${t.name || ''} ${t.imported ? 'imported' : ''}`.toLowerCase().includes(w)));
   $('list').replaceChildren(...found.slice(0, 400).map(t => {
     const button = document.createElement('button');
     const note = document.createElement('small');
     note.textContent = ` ${t.group}`;
     if (t.name) note.textContent = ' my map';
+    if (t.imported) note.textContent = ` ${t.group}, imported`;
     button.append(t.name || t.id, note);
     button.className = tile && tile.id === t.id && tile.group === t.group ? 'on' : '';
     button.onclick = () => openAlone(t.group, t.id);
@@ -3202,8 +3518,7 @@ async function open(group, id) {
   if (loading) return;
   loading = true;
   try {
-    const started = performance.now();
-    status(`Reading ${id}…`, 0);
+    status(`Opening ${id}…`, 0);
     const reply = await getJson(`/api/tile?group=${encodeURIComponent(group)}&id=${encodeURIComponent(id)}`);
     const idBytes = await inflate(reply.ids);
     const next = { ...reply, baseIds: new Uint16Array(idBytes.buffer), baseData: await inflate(reply.data) };
@@ -3242,8 +3557,8 @@ async function open(group, id) {
     clearTimeout(nudgeTimer);
     note('');
     applyPrefabs();
-    const faces = await buildMesh();
-    const objects = await buildModels();
+    await buildMesh();
+    await buildModels();
     buildOutlines();
     buildPrefabPanel();
     if (next.problems.length) console.warn(next.problems.join('\n'));
@@ -3259,10 +3574,8 @@ async function open(group, id) {
     showPicked();
     dirty = true;
     const unknown = [...new Set(tile.palette.filter(p => !p.textured && p.shape !== 'none').map(p => p.id))];
-    status(`${id}: ${sx}×${sy}×${sz}, ${faces.toLocaleString()} faces, ${tile.regions.length} regions, ${tile.doors.length} doors, ${objects} model parts, ` +
-           (next.mobs?.length ? `mobs here: ${next.mobs.join(', ')} · ` : '') +
-           `ready in ${((performance.now() - started) / 1000).toFixed(1)} s` +
-           (unknown.length ? ` · ${unknown.length} block numbers without a texture: ${unknown.join(', ')}` : ''));
+    status(`${id} · ${sx} × ${sy} × ${sz} blocks` + (next.mobs?.length ? ` · Mobs: ${next.mobs.join(', ')}` : '') +
+           (unknown.length ? ` · No texture for blocks ${unknown.join(', ')}` : ''));
   } catch (error) {
     status(`Could not open ${id}: ${error.message}`, undefined, true);
     console.error(error);
@@ -3272,8 +3585,9 @@ async function open(group, id) {
 }
 
 (async () => {
-  if (!gl) return status('This browser has no WebGL2, which the viewer needs.', undefined, true);
-  status('Reading the tile list…', 0);
+  if (!gl) return status('This browser can\'t show the 3D view. Use a recent Chrome, Edge or Firefox.', undefined, true);
+  if (document.readyState !== 'complete') await new Promise(done => addEventListener('load', done));   // the other scripts
+  status('Loading maps…', 0);
   const reply = await getJson('/api/tiles');
   all = reply.tiles;
   $('search').oninput = showList;
@@ -3282,7 +3596,7 @@ async function open(group, id) {
   applyFov();
   draw();
   listMissions().catch(console.error);
-  status(`${all.length} tiles found. Pick one on the left.` + (reply.problems.length ? ` (${reply.problems.length} files could not be read)` : ''));
+  status(`${all.length} maps. Choose one on the left.` + (reply.problems.length ? ` (${reply.problems.length} files could not be read)` : ''));
   if (reply.problems.length) console.warn(reply.problems.join('\n'));
   const wanted = new URLSearchParams(location.search).get('tile') || 'lobby001';
   const first = all.find(t => t.id === wanted);

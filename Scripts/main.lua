@@ -7,6 +7,7 @@ local weapons = require("weapons")
 local emeralds = require("emeralds")
 local tests = require("tests")
 local gild = require("gild")
+local gigatest = require("gigatest")
 require("numerals")                    -- IV and V on enchantments above the game's top level
 
 menu.setRoot({ title = "DevKit", items = {
@@ -14,6 +15,7 @@ menu.setRoot({ title = "DevKit", items = {
     { label = "Melee weapon", page = weapons.page },
     { label = "Emeralds", page = emeralds.page },
     { label = "Tests", page = tests.page },
+    { label = "Giga tests", page = gigatest.page },
     { label = "Gilding and levels", page = gild.page },
 } })
 

@@ -29,9 +29,9 @@ def blueprint_of(game, kind):
     index = game.__dict__.get("mob_blueprints")
     if index is None:
         index = game.mob_blueprints = {}
-        for file in sorted(game.content.rglob("BP_*.uasset")):
-            index.setdefault(file.stem[3:].lower().replace("_", ""),
-                             file.relative_to(game.content).with_suffix("").as_posix())
+        game.library.index()
+        for path in game.library.blueprints:
+            index.setdefault(path.rsplit("/", 1)[-1][3:].lower().replace("_", ""), path)
     name = kind.lower().replace("_", "")
     tries = [name, ALIASES.get(name)]
     if name.endswith("ancient"):

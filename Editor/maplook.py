@@ -199,6 +199,32 @@ def _fstring(text):
     return struct.pack("<i", -len(new) if wide else len(new)) + new.encode("utf-16-le" if wide else "ascii")
 
 
+def spaces(data):
+    """The names of the tables in a .locres."""
+    at, found = 16 + 1 + 8 + 4, set()
+
+    def text():
+        nonlocal at
+        n = struct.unpack_from("<i", data, at)[0]
+        at += 4
+        raw = data[at:at + (n if n >= 0 else -n * 2)]
+        at += len(raw)
+        return raw.decode("latin-1" if n >= 0 else "utf-16-le").rstrip("\0")
+
+    count = struct.unpack_from("<I", data, at)[0]
+    at += 4
+    for _ in range(count):
+        at += 4
+        found.add(text())
+        keys = struct.unpack_from("<I", data, at)[0]
+        at += 4
+        for _ in range(keys):
+            at += 4
+            text()
+            at += 8
+    return found
+
+
 def add_keys(data, new):
     """A .locres with keys that did not exist, each with its text. new: {(namespace, key): text}. A key that is already
     there is left as it is (patch_locres changes those). The namespace must exist."""

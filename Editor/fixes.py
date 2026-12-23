@@ -20,5 +20,5 @@ def take_fires(group, tile_id, copies):
     fires = [copy["pos"] for copy in copies.values() if copy["of"].partition("#")[0] == FIRE]
     rest = {key: copy for key, copy in copies.items() if copy["of"].partition("#")[0] != FIRE}
     if fires and (group, tile_id) != CAMP:
-        raise ValueError(f"devkit_fire only works in the camp for now: remove it from {tile_id}")
+        raise ValueError(f"devkit_fire only works in the camp. Remove it from {tile_id}")
     return rest, fires

@@ -464,7 +464,7 @@ async function loadBlocks() {
   blockListFor = pack;
   blockList = null;
   hotbar.fill(null);
-  $('blockList').textContent = 'Reading the list of blocks…';
+  $('blockList').textContent = 'Loading blocks…';
   try {
     const reply = tile.stock?.length ? { blocks: [...tile.stock] }
       : await getJson(`/api/blocks?group=${encodeURIComponent(tile.group)}&id=${encodeURIComponent(tile.id)}`);
@@ -530,7 +530,7 @@ function openInventory() {
   $('pause').hidden = true;
   $('inventory').hidden = false;
   showHotbar();
-  showPrefabList().catch(error => toast(`Could not list your prefabs: ${error.message}`, true));
+  showPrefabList().catch(error => toast(`Could not load your Block Groups: ${error.message}`, true));
   if (locked()) document.exitPointerLock();
 }
 
@@ -541,7 +541,7 @@ function pickBlock(hit) {
   const liquid = info.shape === 'liquid' && info.name.replace('flowing_', '');
   const same = b => liquid ? b.name === liquid : b.id === info.id;
   const found = blockList.find(b => same(b) && b.faces.join() === info.faces?.join()) || blockList.find(same);
-  if (!found) return toast(`The ${niceName(info)} has no picture here, so it can't be picked`);
+  if (!found) return toast(`${niceName(info)} has no texture in this map, so it can't be used here`);
   const at = hotbar.indexOf(found);
   if (at >= 0) return takeSlot(at);
   const free = hotbar[slot] ? hotbar.indexOf(null) : slot;

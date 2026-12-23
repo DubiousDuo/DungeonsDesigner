@@ -46,9 +46,9 @@ $('lookSave').onclick = async event => {
   for (const [field, id] of Object.entries(TRIAL_BOXES)) trial[field] = $(id).value;
   try {
     const reply = await request('/api/look', { group: tile.group, look, trial });
-    if (reply.problem) return lookNote(`Not saved: ${reply.problem}.`, true);
+    if (reply.problem) return lookNote(say(reply.problem), true);
     showLook(reply.look);
-    lookNote('Saved. Build mod to put it in the game.');
+    lookNote('Saved. Build to see it in the game.');
   } catch (error) { lookNote(error.message, true); }
 };
 
@@ -73,15 +73,15 @@ $('lookFile').onchange = async () => {
     let text = '';
     for (let i = 0; i < dxt.length; i += 0x8000) text += String.fromCharCode(...dxt.subarray(i, i + 0x8000));
     const reply = await request('/api/look', { group: tile.group, picture: { dxt: btoa(text), preview } });
-    if (reply.problem) return lookNote(`Not saved: ${reply.problem}.`, true);
+    if (reply.problem) return lookNote(say(reply.problem), true);
     showLook(reply.look);
-    lookNote('Picture saved. Build mod to put it in the game.');
-  } catch (error) { lookNote(`That picture could not be used: ${error.message}`, true); }
+    lookNote('Picture saved. Build to see it in the game.');
+  } catch (error) { lookNote(`That picture can't be used: ${error.message}`, true); }
 };
 $('lookNoPic').onclick = async () => {
   try {
     const reply = await request('/api/look', { group: tile.group, picture: { clear: true } });
-    if (reply.problem) return lookNote(reply.problem, true);
+    if (reply.problem) return lookNote(say(reply.problem), true);
     showLook(reply.look);
     lookNote("Creeper Woods' loading picture will be used.");
   } catch (error) { lookNote(error.message, true); }

@@ -1,4 +1,4 @@
--- Three tests for Other Information/Scripting Feasibility.md: can a script change these values, and does
+-- Three tests for the scripting feasibility notes: can a script change these values, and does
 -- the game act on them? Values are changed on the running character only. Every change can be undone.
 local util = require("util")
 

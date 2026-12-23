@@ -37,13 +37,13 @@ def check_size(size):
     try:
         sx, sy, sz = (int(v) for v in size)
     except (TypeError, ValueError):
-        raise ValueError("the size needs three whole numbers")
+        raise ValueError("the size must be three whole numbers")
     if not (MIN_SIDE <= sx <= MAX_SIDE and MIN_SIDE <= sz <= MAX_SIDE):
-        raise ValueError(f"width and depth go from {MIN_SIDE} to {MAX_SIDE}")
+        raise ValueError(f"width and depth must be {MIN_SIDE} to {MAX_SIDE}")
     if not (MIN_SIDE <= sy <= MAX_HEIGHT):
-        raise ValueError(f"height goes from {MIN_SIDE} to {MAX_HEIGHT}")
+        raise ValueError(f"height must be {MIN_SIDE} to {MAX_HEIGHT}")
     if sx * sy * sz > MAX_BLOCKS:
-        raise ValueError(f"that is {sx * sy * sz:,} blocks; the most is {MAX_BLOCKS:,}")
+        raise ValueError(f"that is {sx * sy * sz:,} blocks. The limit is {MAX_BLOCKS:,}")
     return (sx, sy, sz)
 
 
@@ -98,10 +98,10 @@ def with_door(tile):
     return out
 
 
-def level(tile_id):
+def level(tile_id, pack=PACK):
     """The least a level needs: its look, its tiles and the order they come in."""
     return {
-        "ambience-level-id": DEFAULT_SKY, "resource-packs": [PACK], "object-groups": [f"{tile_id}/objectgroup"],
+        "ambience-level-id": DEFAULT_SKY, "resource-packs": [pack], "object-groups": [f"{tile_id}/objectgroup"],
         "require-matching-doors": False, "stretches": [{"tiles": [tile_id]}], "objectives": [], "tiles": [],
         "props": [], "prop-groups": [], "tile-groups": [], "mob-groups": [], "dungeons": [], "challenges": [],
     }
@@ -110,18 +110,22 @@ def level(tile_id):
 def create(folder, name, size=SIZE):
     """Write a new empty map under `folder` (Projects/Maps) and give its own folder."""
     size = check_size(size)
+    # the player start and the door are regions like any other: they can be moved, copied, resized and deleted
+    return keep(folder, name, tile("", size), [
+        {"kind": "start", "pos": [size[0] // 2 - 2, GROUND + 1, size[2] // 2 - 2], "size": [5, 1, 5], "mobs": []},
+        {"kind": "door", "pos": [size[0] - 1, GROUND + 1, door_at(size[2])], "size": [1, 1, DOOR_WIDE], "mobs": []}])
+
+
+def keep(folder, name, piece, regions, pack=PACK, about=None):
+    """Write a map of one piece under `folder`, with block pictures from `pack`, and give its own folder."""
     name = " ".join(str(name).split())[:40]
     made = slug(name, {p.name for p in folder.iterdir()} if folder.is_dir() else set())
     if not made:
-        raise ValueError("a map's name needs letters or numbers")
+        raise ValueError("the name needs letters or numbers")
     home = folder / made
     home.mkdir(parents=True)
-    (home / "objectgroup.json").write_text(json.dumps({"objects": [tile(made, size)]}), encoding="utf-8")
-    (home / "level.json").write_text(json.dumps(level(made), indent=2), encoding="utf-8")
-    (home / "map.json").write_text(json.dumps({"name": name}), encoding="utf-8")
-    # the player start and the door are regions like any other: they can be moved, copied, resized and deleted
-    (home / "regions.json").write_text(json.dumps([
-        {"kind": "start", "pos": [size[0] // 2 - 2, GROUND + 1, size[2] // 2 - 2], "size": [5, 1, 5], "mobs": []},
-        {"kind": "door", "pos": [size[0] - 1, GROUND + 1, door_at(size[2])], "size": [1, 1, DOOR_WIDE], "mobs": []}],
-        indent=2), encoding="utf-8")
+    (home / "objectgroup.json").write_text(json.dumps({"objects": [{**piece, "id": made}]}), encoding="utf-8")
+    (home / "level.json").write_text(json.dumps(level(made, pack), indent=2), encoding="utf-8")
+    (home / "map.json").write_text(json.dumps({"name": name, **(about or {})}), encoding="utf-8")
+    (home / "regions.json").write_text(json.dumps(regions, indent=2), encoding="utf-8")
     return home

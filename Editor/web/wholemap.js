@@ -9,7 +9,8 @@ let around = null;
 async function listMissions() {
   const { missions } = await getJson('/api/missions');
   const pick = $('wholeMap');
-  pick.append(...missions.map(name => new Option(name.replace('#', ' › '), name)));
+  pick.replaceChildren(pick.options[0], ...missions.map(name => new Option(name.replace('#', ' › '), name)));
+  pick.value = around?.mission || '';
   pick.onchange = () => {
     if (pick.value) return openWholeMap(pick.value);
     if (around) openAlone(tile.group, tile.id);
@@ -25,9 +26,10 @@ async function openAlone(group, id) {
   await open(group, id);
 }
 
-// One tile's reply, unpacked: the same steps open() takes.
-async function fetchTile(group, id) {
-  const reply = await getJson(`/api/tile?group=${encodeURIComponent(group)}&id=${encodeURIComponent(id)}`);
+const askTile = (group, id) => getJson(`/api/tile?group=${encodeURIComponent(group)}&id=${encodeURIComponent(id)}`);
+// One tile's reply, unpacked: the same steps open() takes. "asked": the reply, if it was asked for before.
+async function fetchTile(group, id, asked) {
+  const reply = await (asked || askTile(group, id));
   const idBytes = await inflate(reply.ids);
   const next = { ...reply, baseIds: new Uint16Array(idBytes.buffer), baseData: await inflate(reply.data) };
   for (const list of [next.models, next.dayModels || [], next.nightModels || []]) await unpackModels(list);
@@ -214,13 +216,25 @@ function surroundings(layout) {
       const home = layout.tiles[self.current], keep = tile, placed = [];
       // the open tile may get edited, so any copy of it kept from before is stale
       tiles.delete(nameOf(home));
+      // the tiles still to read, two asked for ahead: the kit reads the next while this one is unpacked
+      const ahead = new Map(), missing = [...new Map(layout.tiles.map(part => [nameOf(part), part])).values()]
+        .filter(part => nameOf(part) !== nameOf(home) && !tiles.has(nameOf(part)));
+      const askAhead = () => {
+        while (missing.length && ahead.size < 3) {
+          const part = missing.shift(), asked = askTile(part.group, part.id);
+          asked.catch(() => {});                               // reported when it is its turn
+          ahead.set(nameOf(part), asked);
+        }
+      };
       for (const [n, part] of layout.tiles.entries()) {
         if (n === self.current) continue;
         const copy = nameOf(part) === nameOf(home);              // the open tile used a second time
         let one = copy ? null : tiles.get(nameOf(part));
         if (!one) {
           status(`Reading ${part.id}…`, n / layout.tiles.length);
-          one = await fetchTile(part.group, part.id);
+          askAhead();
+          one = await fetchTile(part.group, part.id, ahead.get(nameOf(part)));
+          ahead.delete(nameOf(part));
           tile = one;                                          // applyPrefabs and placedModels work on "tile"
           applyPrefabs();
           one.shown = [...placedModels()].filter(({ model }) => model.effect !== 'particles' && model.effect !== 'light');

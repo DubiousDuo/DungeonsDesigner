@@ -7,10 +7,15 @@ where each mesh goes, its triangles, and one colour texture. Lights, particles, 
 instanced foliage are left out.
 """
 import colorsys
+import functools
 import math
+import os
 import re
 import struct
+import threading
 import zlib
+from array import array
+from collections import OrderedDict
 from pathlib import Path
 
 import anim
@@ -470,16 +475,26 @@ def copied(point, matrix):
     return tuple(x * matrix[i] + y * matrix[4 + i] + z * matrix[8 + i] + matrix[12 + i] for i in range(3))
 
 
-def place(point, transform):
-    """Apply an Unreal relative transform (scale, then roll/pitch/yaw, then move) to a point."""
-    location, rotation, scale = transform
-    pitch, yaw, roll = (math.radians(a) for a in rotation)
+@functools.lru_cache(maxsize=4096)
+def axes_of(pitch, yaw, roll):
+    """The three axes of an Unreal rotation, given in degrees."""
+    pitch, yaw, roll = math.radians(pitch), math.radians(yaw), math.radians(roll)
     cp, sp, cy, sy, cr, sr = math.cos(pitch), math.sin(pitch), math.cos(yaw), math.sin(yaw), math.cos(roll), math.sin(roll)
-    axes = ((cp * cy, cp * sy, sp),
+    return ((cp * cy, cp * sy, sp),
             (sr * sp * cy - cr * sy, sr * sp * sy + cr * cy, -sr * cp),
             (-(cr * sp * cy + sr * sy), cy * sr - cr * sp * sy, cr * cp))
-    x, y, z = (p * s for p, s in zip(point, scale))
-    return tuple(x * axes[0][i] + y * axes[1][i] + z * axes[2][i] + location[i] for i in range(3))
+
+
+def place_all(points, transform):
+    """Apply an Unreal relative transform (scale, then roll/pitch/yaw, then move) to points."""
+    (lx, ly, lz), rotation, (sx, sy, sz) = transform
+    (ax, ay, az), (bx, by, bz), (cx, cy, cz) = axes_of(*rotation)
+    return [(x * ax + y * bx + z * cx + lx, x * ay + y * by + z * cy + ly, x * az + y * bz + z * cz + lz)
+            for x, y, z in [(x * sx, y * sy, z * sz) for x, y, z in points]]
+
+
+def place(point, transform):
+    return place_all((point,), transform)[0]
 
 
 # see-through materials with these in their name (or their mesh's) are effects; chains and glass are not
@@ -527,11 +542,22 @@ def carrier(pkg, actor):
     return actor
 
 
-def in_blocks(chain, point):
-    """A component's own point, in the map's blocks."""
+def all_in_blocks(chain, points):
+    """A component's own points, in the map's blocks: one flat list of numbers."""
     for transform in chain:
-        point = place(point, transform)
-    return (point[0] / 100, point[2] / 100, point[1] / 100)     # Unreal Z is height
+        points = place_all(points, transform)
+    return [v for x, y, z in points for v in (x / 100, z / 100, y / 100)]     # Unreal Z is height
+
+
+def in_blocks(chain, point):
+    return tuple(all_in_blocks(chain, (point,)))
+
+
+SCENES_KEPT = 12_000_000                    # how many numbers of already read maps to keep, about 80 MB
+
+
+def size_of(parts):
+    return sum(len(part.get(name) or ()) for part in parts for name in ("positions", "uvs", "indices")) + 1
 
 
 class Library:
@@ -546,6 +572,40 @@ class Library:
         self.systems = {}
         self.skins, self.sequences, self.animations, self.files = {}, {}, {}, None
         self.problems = []
+        self.index_lock = threading.Lock()
+        self.above, self.parents, self.paints, self.holes = {}, {}, {}, {}
+        self.scenes, self.scene_numbers = OrderedDict(), 0      # (piece, group) -> its parts, and how much that is
+
+    def index(self):
+        """Note where every map and asset file is, in one walk over the files. Kept until the kit closes."""
+        with self.index_lock:
+            if self.files is not None:
+                return
+            maps, files, blueprints = {}, {}, []
+
+            def look(folder, inside):
+                """Note the files of a folder; gives back its subfolders."""
+                below = []
+                with os.scandir(folder) as entries:
+                    for entry in entries:
+                        name = entry.name
+                        if entry.is_dir():
+                            below.append((entry.path, inside + name + "/"))
+                        elif name[-7:].lower() == ".uasset":
+                            files.setdefault(name[:-7].lower(), "/Game/" + inside + name[:-7])
+                            if name[:3].lower() == "bp_":
+                                blueprints.append(inside + name[:-7])
+                        elif name[-5:].lower() == ".umap":
+                            maps.setdefault(name[:-5].lower(), []).append(Path(entry.path))
+                return below
+
+            # The first file of a name is the one that counts, so the order matters: a folder's subfolders are noted
+            # together, and the last of them is gone into first.
+            waiting = [look(self.content, "")]
+            while waiting:
+                waiting += [look(*folder) for folder in waiting.pop()]
+            blueprints.sort(key=lambda path: (path + ".uasset").lower().split("/"))
+            self.maps, self.blueprints, self.files = maps, blueprints, files
 
     def package(self, game_path):
         if game_path not in self.packages:
@@ -561,9 +621,7 @@ class Library:
 
     def map_for(self, piece, group=""):
         if self.maps is None:
-            self.maps = {}
-            for file in self.content.rglob("*.umap"):
-                self.maps.setdefault(file.stem.lower(), []).append(file)
+            self.index()
         if piece.lower() in MADE:
             return self.made_map(piece.lower(), group)
         found = self.maps.get(piece.lower(), [])
@@ -599,8 +657,13 @@ class Library:
                 owner = pkg.ref_name(item["outer"])
                 source = parent and next((e for e in parent.exports
                                           if e["name"] == item["name"] and parent.ref_name(e["outer"]) == owner), None)
-            if source:
+            if source and index > 0:
                 values = self.merged(parent, source, depth + 1)
+            elif source:                                 # a blueprint's own part: the same for everything made from it
+                key = (parent.path, source["at"], depth)
+                if key not in self.above:
+                    self.above[key] = self.merged(parent, source, depth + 1)
+                values = dict(self.above[key])
         for key, value in pkg.props(export).items():
             if key in ("StaticMesh", "SkeletalMesh"):
                 values["mesh"] = pkg.package_of(value) if value < 0 else None
@@ -649,6 +712,11 @@ class Library:
 
     def parent_of(self, material):
         """A material instance's parent and the settings it changes, or (None, {})."""
+        if material not in self.parents:
+            self.parents[material] = self._parent_of(material)
+        return self.parents[material]
+
+    def _parent_of(self, material):
         pkg = self.package(material)
         export = next((e for e in pkg.exports if pkg.ref_name(e["class"]) == "MaterialInstanceConstant"),
                       None) if pkg else None
@@ -703,6 +771,11 @@ class Library:
     def painted(self, material):
         """The picture of a flower, book or barrel of water, whose material mixes its own colours from a mask,
         as a key into self.textures. None for every other material."""
+        if material not in self.paints:
+            self.paints[material] = self._painted(material)
+        return self.paints[material]
+
+    def _painted(self, material):
         parent, _ = self.parent_of(material)
         if parent and parent.endswith("/M_WaterPlane_Master"):
             return self.falling_water(parent)
@@ -782,6 +855,11 @@ class Library:
 
     def cuts_out(self, material, depth=0):
         """Whether see-through texels of this material's texture are really holes in the model."""
+        if (material, depth) not in self.holes:
+            self.holes[material, depth] = self._cuts_out(material, depth)
+        return self.holes[material, depth]
+
+    def _cuts_out(self, material, depth):
         pkg = self.package(material)
         for export in (pkg.exports if pkg and depth < 6 else []):
             kind = pkg.ref_name(export["class"])
@@ -984,9 +1062,7 @@ class Library:
     def find(self, name):
         """The /Game/ path of the asset file with this name, or None."""
         if self.files is None:
-            self.files = {}
-            for file in self.content.rglob("*.uasset"):
-                self.files.setdefault(file.stem.lower(), "/Game/" + file.relative_to(self.content).with_suffix("").as_posix())
+            self.index()
         return self.files.get(name.lower())
 
     def skin(self, path):
@@ -1094,13 +1170,25 @@ class Library:
         """Everything with a model in <piece>.umap, as triangles in block units relative to the piece.
 
         Given a package and the numbers of some of its exports, only those are read (a blueprint's parts).
+        A map's own parts are kept for the next time, so they are not to be changed.
         """
-        out = []
-        if world is None:
+        if world is not None:
+            return self._scene(piece, world, numbers, hidden, stand)
+        if (piece, group) not in self.scenes:
             file = self.map_for(piece, group)
-            if not file:
-                return []
-            world = Package(file)
+            out = self._scene(piece, Package(file), None, hidden, stand) if file else []
+            for part in out:                              # a list of numbers takes four times the room of an array
+                part.update({name: array(kind, part[name]) for name, kind in (("positions", "d"), ("uvs", "d"),
+                                                                              ("indices", "I")) if name in part})
+            self.scenes[piece, group] = out
+            self.scene_numbers += size_of(out)
+            while self.scene_numbers > SCENES_KEPT and len(self.scenes) > 1:
+                self.scene_numbers -= size_of(self.scenes.popitem(last=False)[1])
+        self.scenes.move_to_end((piece, group))
+        return self.scenes[piece, group]
+
+    def _scene(self, piece, world, numbers, hidden, stand):
+        out = []
         for number, export in enumerate(world.exports, 1):
             if numbers is not None and number not in numbers:
                 continue
@@ -1172,12 +1260,12 @@ class Library:
                                   "place": carried()}
                     flat = self.pose(path, opening or idle, flat)
                 if kind in INSTANCED:
-                    model = [flat[i:i + 3] for i in range(0, len(flat), 3)]
+                    model = list(zip(flat[0::3], flat[1::3], flat[2::3]))
                     copies = placements = instances(world, export)
-                    positions = [v for m in copies for point in model for v in placed(copied(point, m))]
+                    positions = all_in_blocks(chain, [copied(point, m) for m in copies for point in model])
                 else:
                     copies = [None]
-                    positions = [v for i in range(0, len(flat), 3) for v in placed(flat[i:i + 3])]
+                    positions = all_in_blocks(chain, zip(flat[0::3], flat[1::3], flat[2::3]))
                 if not copies:
                     continue
                 count = len(shape["positions"]) // 3

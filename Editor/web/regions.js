@@ -1,21 +1,161 @@
 // ---- regions made for a map of your own -----------------------------------
-// [kind, what it's called, what it does, its outline's colour]
+// [kind, what it's called, what it does, its outline's colour, the heading it is listed under]
 const REGION_KINDS = [
-  ['', 'Choose a type…', 'Does nothing until it has a type.', [1, 1, 1]],
-  ['mobs', 'Mobs standing here', 'These are here from the start.', [1, 0.3, 0.3]],
-  ['fight', 'Fight (objective)', 'An objective: beat these mobs. Fights come in the order you made them.', [1, 0.5, 0.1]],
-  ['finish', 'End point', 'Reach it to complete the objective. Comes after any fights.', [0.3, 1, 0.4]],
-  ['start', 'Player start', 'Where you appear. A map needs one to be built.', [0.35, 0.7, 1]],
-  ['door', 'Exit door', 'The way out of the map, in the opening of its wall. A map needs one to be built: the game sends players back to camp from a map with no door.', [0, 0.9, 1]],
-  ['checkpoint', 'Checkpoint', 'Where you come back after falling or dying.', [0.7, 0.5, 1]],
-  ['death', 'Death zone', 'Walking in here counts as falling out of the map.', [0.8, 0.1, 0.1]],
+  ['', 'Choose a type…', 'Does nothing until you choose a type.', [1, 1, 1]],
+  ['start', 'Player start', 'Players appear here. Every map needs one.', [0.35, 0.7, 1], 'Start and end'],
+  ['door', 'Exit door', 'The way out, in the opening of a wall. Every map needs one.', [0, 0.9, 1], 'Start and end'],
+  ['finish', 'End point', 'Reaching it finishes the map. Always the last objective.', [0.3, 1, 0.4], 'Start and end'],
+  ['exitgate', 'Exit gate', 'Players open it to finish the map. Always the last objective.', [0.5, 1, 0.2], 'Start and end'],
+  ['checkpoint', 'Checkpoint', 'Players come back here after falling or dying.', [0.7, 0.5, 1], 'Start and end'],
+  ['mobs', 'Mobs standing here', 'Here from the start.', [1, 0.3, 0.3], 'Mobs'],
+  ['fight', 'Fight', 'An objective: beat these mobs.', [1, 0.5, 0.1], 'Mobs'],
+  ['ambush', 'Ambush', 'These mobs appear the first time a player steps in. Players can\'t see the area.', [1, 0.2, 0.6], 'Mobs'],
+  ['gate', 'Gate', 'Shut until something with the same letter opens it.', [0.95, 0.75, 0.4], 'Gates and keys'],
+  ['lever', 'Lever or button', 'An objective: use it. Opens the gates with its letter.', [0.6, 0.85, 1], 'Gates and keys'],
+  ['beacon', 'Beacon', 'An objective: light it. Opens the gates with its letter.', [0.3, 1, 1], 'Gates and keys'],
+  ['key', 'Key', 'The key appears here. It opens the locked gate with its letter.', [1, 0.9, 0.2], 'Gates and keys'],
+  ['lock', 'Locked gate', 'An objective: bring it the key with its letter.', [0.95, 0.7, 0.1], 'Gates and keys'],
+  ['loot', 'Loot', 'The game picks what appears, often pots with emeralds.', [0.2, 0.9, 0.5], 'Areas'],
+  ['death', 'Death zone', 'Entering counts as falling out of the map.', [0.8, 0.1, 0.1], 'Areas'],
+  ['freeze', 'Freezing water', 'The floor under this area becomes water. Falling in freezes a player and counts as falling out of the map.', [0.6, 0.8, 1], 'Areas'],
+  ['wall', 'Invisible wall', 'Blocks players, as high as the area is.', [0.7, 0.7, 0.7], 'Areas'],
 ];
+const LETTERS = 'ABCDEFGH', OPENERS = ['fight', 'ambush', 'lever', 'beacon'];
+const WITH_LINK = [...OPENERS, 'gate', 'key', 'lock'], WITH_MOBS = ['mobs', 'fight', 'ambush'];
+const ONE_BLOCK = ['lever', 'beacon', 'key'];                    // these stand on one block, so there is nothing to resize
+const FIRST_SIZE = { gate: [5, 3, 1], lock: [9, 3, 1], exitgate: [3, 3, 1], ambush: [5, 1, 5],
+                     freeze: [5, 1, 5], wall: [5, 4, 1] };   // for a region still one block big
+let regionLooks = {};                   // {kind: [{ key, name, asset or widths, runs, color }]}, from the server
 let undoStack = [], redoStack = [], lastSnap = null, regionClipboard = null;
 let myRegions = [], regionsFor = null, chosenRegion = -1, mobNames = [], regionSaves = Promise.resolve(), regionEdit = 0;
 
 const ownMap = () => !!tile?.group.startsWith('my_');
 const regionKind = kind => REGION_KINDS.find(entry => entry[0] === kind);
-const regionLabel = (region, i) => `${i + 1}. ${region.kind ? regionKind(region.kind)[1] : 'new region'}`;
+const regionLabel = (region, i) =>
+  `${i + 1}. ${region.kind ? regionKind(region.kind)[1] : 'new region'}${region.link && WITH_LINK.includes(region.kind) ? ` ${region.link}` : ''}`;
+
+// ---- gates, keys and what opens them ---------------------------------------
+const runsAlong = region => region.size[0] >= region.size[2] ? 'x' : 'z';
+const wideOf = region => Math.max(region.size[0], region.size[2]);
+// The look a region has. Locked gates and exit gates each fit openings that run one way; one that doesn't fit gives
+// its place to the first that does, of the same colour. myregions.py look_of() does the same.
+function lookOf(region) {
+  const all = regionLooks[region.kind];
+  if (!all) return null;
+  const look = all.find(l => l.key === region.look) || all[0];
+  const runs = (runsAlong(region) === 'x') !== !!region.turn ? 'x' : 'z';
+  return !look.runs || look.runs === runs ? look : all.find(l => l.runs === runs && l.color === look.color) || look;
+}
+const linked = (letter, ...kinds) => myRegions.filter(r => letter && r.link === letter && kinds.includes(r.kind));
+const trapped = letter => linked(letter, 'gate').some(gate => gate.trap);      // open until the ambush starts
+const freeLetter = kind => [...LETTERS].find(letter => !linked(letter, kind).length) || 'A';
+const either = numbers => numbers.length > 1 ? `${numbers.slice(0, -1).join(', ')} or ${numbers.at(-1)}` : `${numbers[0]}`;
+
+// What is still missing for a region to work, or what it is tied to: [text, true when something is wrong].
+function regionHint(region) {
+  const names = list => list.map(r => regionLabel(r, myRegions.indexOf(r))).join(', ');
+  const letter = region.link, wide = wideOf(region);
+  if (region.kind === 'gate') {
+    const look = lookOf(region);
+    if (look && !look.widths[wide]) return [`This opening is ${wide} wide. This style comes ${either(Object.keys(look.widths))} wide.`, true];
+    if (look && !look.mixes && linked(letter, 'gate').some(other => wideOf(other) !== wide)) {
+      return ['Gates that open together in this style must be equally wide.', true];
+    }
+    if (!letter) return ['Choose a letter, then give the same one to a lever, beacon, fight or ambush.', true];
+    const by = linked(letter, 'fight', 'lever', 'beacon'), traps = linked(letter, 'ambush');
+    if (by.length) return [`Opened by: ${names(by)}`, false];
+    if (traps.length) return trapped(letter) ? ['Open until the ambush starts, then shut until it is beaten.', false]
+      : ['Shut until the ambush is beaten. Put the ambush where players can reach it.', false];
+    return [`Nothing opens it yet. Give a lever, beacon, fight or ambush the letter ${letter}.`, true];
+  }
+  if (region.kind === 'lock' || region.kind === 'exitgate') {
+    const want = region.kind === 'lock' ? 9 : 3;
+    if (wide !== want) return [`It is always ${want} blocks wide. This opening is ${wide}.`, true];
+    if (region.kind === 'exitgate') return ['', false];
+    const keys = linked(letter, 'key');
+    return keys.length ? [`Key: ${names(keys)}`, false]
+      : [letter ? `No key yet. Add a Key region with the letter ${letter}.` : 'Choose a letter, then give a Key region the same one.', true];
+  }
+  if (region.kind === 'key') {
+    const locks = linked(letter, 'lock');
+    return locks.length ? [`Opens: ${names(locks)}`, false]
+      : [letter ? `Nothing to open yet. Add a Locked gate with the letter ${letter}.` : 'Choose the letter of its locked gate.', true];
+  }
+  if (OPENERS.includes(region.kind) && letter) {
+    const gates = linked(letter, 'gate');
+    return gates.length ? [`Opens: ${names(gates)}`, false] : [`No gate has the letter ${letter} yet.`, true];
+  }
+  return ['', false];
+}
+
+// The objectives in the order players get them, each as the numbers of its regions. myregions.py _steps() does the same.
+function objectiveSteps() {
+  const steps = [], together = {};
+  myRegions.forEach((region, i) => {
+    const switches = region.kind === 'lever' || region.kind === 'beacon';
+    if (switches && region.link) {
+      const key = [region.kind, region.link, lookOf(region)?.key].join();
+      if (together[key]) return together[key].push(i);
+      steps.push(together[key] = [i]);
+    } else if (switches || region.kind === 'lock' || (region.kind === 'fight' && region.mobs.length)) {
+      steps.push([i]);
+    }
+  });
+  return steps;
+}
+function moveObjective(by) {
+  const steps = objectiveSteps(), at = steps.findIndex(step => step.includes(chosenRegion)), other = steps[at + by];
+  if (at < 0 || !other) return;
+  const chosen = myRegions[chosenRegion], mine = steps[at].map(i => myRegions[i]), beside = myRegions[other[0]];
+  const rest = myRegions.filter(region => !mine.includes(region));
+  rest.splice(rest.indexOf(beside) + (by > 0 ? 1 : 0), 0, ...mine);
+  myRegions = rest;
+  chosenRegion = myRegions.indexOf(chosen);
+}
+
+// The gates, levers and the like are drawn where the game will put them.
+let madeMeshes = [], madeShown = '[]', madeRound = 0;
+const lookModels = new Map();           // blueprint -> its parts, or null when the game has none
+function placedLook(region) {
+  const look = lookOf(region);
+  if (!look) return null;
+  const [x, y, z] = region.pos, [w, , d] = region.size;
+  if (region.kind !== 'gate') {         // on the middle block of the floor, always turned the same way
+    return { asset: look.asset, at: [x + ((w - 1) >> 1) + 0.5, y, z + ((d - 1) >> 1) + 0.5], turned: true };
+  }
+  const runs = runsAlong(region), asset = look.widths[wideOf(region)];
+  return asset && { asset, turned: runs === 'z',
+           at: runs === 'x' ? [x + w / 2, y, z + ((d - 1) >> 1) + 0.5] : [x + ((w - 1) >> 1) + 0.5, y, z + d / 2] };
+}
+async function showLooks() {
+  const wanted = ownMap() ? myRegions.map(placedLook).filter(Boolean) : [], now = JSON.stringify(wanted);
+  if (now === madeShown) return;
+  madeShown = now;
+  const round = ++madeRound, missing = [...new Set(wanted.map(w => w.asset))].filter(asset => !lookModels.has(asset));
+  try {
+    if (missing.length) {
+      const { models } = await request('/api/lookmodels', { assets: missing });
+      for (const asset of missing) {
+        const parts = (models[asset] || []).filter(part => part.effect !== 'light' && part.effect !== 'particles');
+        await unpackModels(parts);
+        lookModels.set(asset, parts);
+      }
+    }
+    const groups = new Map();
+    for (const { asset, at, turned } of wanted) {
+      const move = ([px, py, pz]) => turned ? [at[0] - pz, at[1] + py, at[2] + px] : [at[0] + px, at[1] + py, at[2] + pz];
+      for (const part of lookModels.get(asset)) await addModel(groups, [], { ...part, motion: null }, move);
+    }
+    if (round !== madeRound) return;                  // changed again while the pictures loaded
+    const old = madeMeshes;
+    madeMeshes = uploadModels(groups, []);
+    for (const mesh of old) { gl.deleteVertexArray(mesh.vao); mesh.buffers.forEach(buffer => gl.deleteBuffer(buffer)); }
+    dirty = true;
+  } catch (error) {
+    madeShown = '';
+    status(`Could not show the gates: ${error.message}`, undefined, true);
+  }
+}
 
 // Called whenever the outlines are drawn: the first time for a map, its regions are read.
 function madeOutlines() {
@@ -28,13 +168,14 @@ function madeOutlines() {
     drawRegions();
     if (ownMap()) loadRegions();
   }
+  showLooks();
   const made = myRegions.map((region, i) => {
     const box = outline(region.pos, region.size, i === chosenRegion ? [1, 1, 1] : regionKind(region.kind)[3],
                         'region', regionLabel(region, i));
     if (i !== chosenRegion) box.open = () => chooseRegion(i);     // the chosen one's name can't be clicked by mistake
     return box;
   });
-  if (myRegions[chosenRegion] && !building) {                  // little boxes to drag the chosen one bigger or smaller
+  if (myRegions[chosenRegion] && !building && !ONE_BLOCK.includes(myRegions[chosenRegion].kind)) {                  // little boxes to drag the chosen one bigger or smaller
     for (const [, centre] of handleSpots(myRegions[chosenRegion])) {
       made.push(solidBox(centre, handleSide(centre), [1, 0.95, 0.25], 'handle'));
     }
@@ -44,11 +185,11 @@ function madeOutlines() {
 
 // ---- moving and resizing a region with the mouse ---------------------------
 // Four corners of the bottom, and the middle of the top and of the bottom, can be dragged.
-// The boxes keep the same size on screen: a quarter of a block at a distance of 31 blocks, more the farther away and
+// The boxes keep the same size on screen: a quarter of a block at a distance of 21 blocks, more the farther away and
 // less the closer. What can be grabbed is exactly what is drawn.
 const handleSide = centre => {
   const eye = basis().eye;
-  return Math.min(8, Math.max(0.05, Math.hypot(...centre.map((v, k) => v - eye[k])) * 0.008));
+  return Math.min(12, Math.max(0.075, Math.hypot(...centre.map((v, k) => v - eye[k])) * 0.012));
 };
 const cubeAt = (centre, side) => {
   const [x0, y0, z0] = centre.map(v => v - side / 2), [x1, y1, z1] = centre.map(v => v + side / 2);
@@ -86,7 +227,7 @@ const handleBox = centre => { const side = handleSide(centre); return { low: cen
 
 function handleAt(x, y) {
   const region = myRegions[chosenRegion];
-  if (!region) return null;
+  if (!region || ONE_BLOCK.includes(region.kind)) return null;
   const line = ray(x, y);
   let best = null;
   for (const [name, centre] of handleSpots(region)) {
@@ -147,6 +288,8 @@ function dragRegion(e) {
     }
   }
   regionDrag.changed = true;
+  // the drag arrow only points the ways this drag can go
+  trailDrag(d.start.map((v, k) => (d.flat ? k !== 1 : k === 1) ? now[k] : v));
   drawRegions();
   showRegionBoxes();
 }
@@ -178,6 +321,7 @@ canvas.addEventListener('pointerup', e => {
     e.stopImmediatePropagation();
     const changed = regionDrag.changed;
     regionDrag = null;
+    trailDrag(null);
     if (changed) keepRegions();
     else pickAt(e);                                            // nothing moved: it was only a click
   }
@@ -220,7 +364,7 @@ addEventListener('keydown', e => {
   let done = false;
   if (code === 'KeyC' && region) {
     regionClipboard = structuredClone(region);
-    status('Region copied. Ctrl+V pastes it where you look.');
+    status('Region copied. Ctrl+V pastes it where you are looking.');
     done = true;
   } else if (code === 'KeyX' && region) {
     regionClipboard = structuredClone(region);
@@ -266,6 +410,7 @@ async function loadRegions() {
     myRegions = reply.regions;
     lastSnap = JSON.stringify(myRegions);
     mobNames = reply.types;
+    regionLooks = reply.looks;
     drawRegions();
     showRegionBoxes();
   } catch (error) {
@@ -286,8 +431,8 @@ function keepRegions(fromHistory = false) {
   regionSaves = regionSaves.then(async () => {
     try {
       const reply = await request('/api/regions', { group, regions });
-      if (reply.problem) return status(`Not saved: ${reply.problem}`, undefined, true);
-      if (mine === regionEdit) status('Saved. Build mod to use it in game.');
+      if (reply.problem) return status(`Not saved. ${say(reply.problem)}`, undefined, true);
+      if (mine === regionEdit) status('Saved. Build to see it in the game.');
     } catch (error) {
       status(`Not saved: ${error.message}`, undefined, true);
     }
@@ -319,26 +464,45 @@ function makeRegion() {
 function drawRegions() {
   $('regionList').replaceChildren(...myRegions.map((region, i) => el('button', regionLabel(region, i),
     { className: i === chosenRegion ? 'wide on' : 'wide', onclick: () => chooseRegion(i === chosenRegion ? -1 : i) })));
+  const list = $('regionList'), on = list.children[chosenRegion];     // the chosen one stays in sight in a long list
+  if (on) list.scrollTop = on.offsetTop - list.offsetTop - (list.clientHeight - on.offsetHeight) / 2;
   const region = myRegions[chosenRegion], form = $('regionForm');
   if (!region) return form.replaceChildren();
   const redraw = () => { keepRegions(); drawRegions(); showRegionBoxes(); };
 
   const type = el('select', undefined, { onchange: () => {
-    region.kind = type.value;
-    if ((region.kind === 'mobs' || region.kind === 'fight') && !region.mobs.length) {
+    const kind = region.kind = type.value;
+    delete region.look;
+    delete region.turn;
+    if (WITH_MOBS.includes(kind) && !region.mobs.length) {
       region.mobs = [{ type: mobNames.includes('zombie') ? 'zombie' : mobNames[0], count: 3 }];
+    }
+    if (kind === 'gate' || kind === 'lock') region.link = freeLetter(kind);
+    else if (kind === 'key') region.link = myRegions.find(r => r.kind === 'lock' && r.link && !linked(r.link, 'key').length)?.link || freeLetter(kind);
+    else if (kind === 'lever' || kind === 'beacon') region.link = myRegions.find(r => r.kind === 'gate' && r.link && !linked(r.link, ...OPENERS).length)?.link;
+    else delete region.link;
+    if (ONE_BLOCK.includes(kind)) region.size = [1, 1, 1];
+    if (FIRST_SIZE[kind] && region.size.join() === '1,1,1') {
+      region.size = FIRST_SIZE[kind].map((v, k) => Math.min(v, tile.size[k]));
+      region.pos = region.pos.map((v, k) => Math.min(v, tile.size[k] - region.size[k]));
     }
     redraw();
   } });
-  type.append(...REGION_KINDS.map(([value, name]) => el('option', name, { value })));
+  for (const heading of new Set(REGION_KINDS.map(entry => entry[4]))) {
+    const options = REGION_KINDS.filter(entry => entry[4] === heading).map(([value, name]) => el('option', name, { value }));
+    if (heading) { const group = el('optgroup', undefined, { label: heading }); group.append(...options); type.append(group); }
+    else type.append(...options);
+  }
   type.value = region.kind;
 
   // A number box changes its value in place, so arrows and typing carry on where they were.
+  let refresh = () => {};                                      // brings the hint and the styles up to date
   const number = (label, value, min, max, set) => {
     const input = el('input', undefined, { type: 'number', step: 1, min, max });
     input.value = value;
     input.onchange = () => {
       input.value = set(Math.min(max, Math.max(min, Math.round(+input.value) || min)));
+      refresh();
       keepRegions();
       showRegionBoxes();
     };
@@ -357,9 +521,72 @@ function drawRegions() {
     return value;
   }));
 
-  const parts = [type, el('p', regionKind(region.kind)[2]), el('b', 'Size'), row(...size), el('b', 'Position'), row(...place)];
-  if (region.kind === 'mobs' || region.kind === 'fight') {
-    parts.push(el('b', 'Mobs'));
+  const parts = [type, el('p', regionKind(region.kind)[2])];
+  if (WITH_LINK.includes(region.kind) && !WITH_MOBS.includes(region.kind) || region.kind === 'exitgate') {
+    parts.at(-1).append(' ', el('a', 'Learn more', { href: '#', onclick: e => { e.preventDefault(); openGuide('gates-and-keys'); } }));
+  }
+  const hint = el('p');
+  parts.push(hint);
+  if (WITH_LINK.includes(region.kind)) {
+    const letter = el('select', undefined, { onchange: () => { region.link = letter.value || undefined; redraw(); } });
+    letter.append(...['', ...LETTERS].map(value => el('option', value || (OPENERS.includes(region.kind) ? 'opens nothing' : 'choose…'), { value })));
+    letter.value = region.link || '';
+    const box = el('label', region.kind === 'key' || region.kind === 'lock' ? 'Key letter' : 'Gate letter');
+    box.append(letter);
+    parts.push(box);
+  }
+  const style = el('select', undefined, { onchange: () => {
+    region.look = style.value;                                 // gates with the same letter open together and look the same
+    if (region.kind === 'gate') for (const other of linked(region.link, 'gate')) other.look = style.value;
+    redraw();
+  } });
+  if (regionLooks[region.kind]) {
+    const box = el('label', 'Style');
+    box.append(style);
+    if (regionLooks[region.kind].length > 1) parts.push(box);
+    if (region.kind === 'lever' && lookOf(region).key === 'lever') parts.push(el('p', 'It always hangs this way round. Put a wall behind it.'));
+  }
+  if (region.kind === 'gate' && linked(region.link, 'ambush').length && !linked(region.link, 'fight', 'lever', 'beacon').length) {
+    const first = el('select', undefined, { onchange: () => {
+      for (const gate of linked(region.link, 'gate')) if (first.value) gate.trap = true; else delete gate.trap;
+      redraw();
+    } });
+    first.append(el('option', 'Shut', { value: '' }), el('option', 'Open', { value: 'trap' }));
+    first.value = trapped(region.link) ? 'trap' : '';
+    const box = el('label', 'Before the ambush');
+    box.append(first);
+    parts.push(box);
+  }
+  if (region.kind === 'lock' || region.kind === 'exitgate') {
+    const turn = el('input', undefined, { type: 'checkbox', checked: !!region.turn, onchange: () => {
+      if (turn.checked) region.turn = true; else delete region.turn;
+      redraw();
+    } });
+    const box = el('label', undefined, { title: 'Tick this if it stands across the opening in the game' });
+    box.append(turn, ' Turn it');
+    parts.push(box);
+  }
+  refresh = () => {
+    const [text, wrong] = regionHint(region), look = lookOf(region);
+    hint.textContent = text;
+    hint.hidden = !text;
+    hint.className = wrong ? 'warn' : '';
+    if (!look) return;
+    style.replaceChildren(...regionLooks[region.kind].filter(l => l.runs === look.runs).map(l =>
+      el('option', l.widths ? `${l.name} (${either(Object.keys(l.widths))} wide)` : l.name, { value: l.key })));
+    style.value = look.key;
+  };
+  refresh();
+  const steps = objectiveSteps(), step = steps.findIndex(one => one.includes(chosenRegion));
+  if (steps.length > 1 && step >= 0) {
+    const move = (text, by) => el('button', text, { disabled: !steps[step + by], onclick: () => { moveObjective(by); redraw(); } });
+    parts.push(el('b', `Objective ${step + 1} of ${steps.length}`), row(move('Earlier', -1), move('Later', 1)));
+  }
+  if (!ONE_BLOCK.includes(region.kind)) parts.push(el('b', 'Size'), row(...size));
+  parts.push(el('b', 'Position'), row(...place));
+  if (WITH_MOBS.includes(region.kind)) {
+    if (region.kind === 'ambush') parts.push(number('Waves', region.waves || 1, 1, 8, value => region.waves = value));
+    parts.push(el('b', region.kind === 'ambush' ? 'Mobs in each wave' : 'Mobs'));
     region.mobs.forEach((mob, i) => {
       const which = el('select', undefined, { onchange: () => { mob.type = which.value; keepRegions(); } });
       which.append(...mobNames.map(name => el('option', name, { value: name })));
@@ -372,7 +599,7 @@ function drawRegions() {
       redraw();
     } }));
   }
-  parts.push(el('button', 'Move to where I look', { className: 'wide', onclick: () => {
+  parts.push(el('button', 'Move to my view', { className: 'wide', onclick: () => {
     region.pos = lookedSpot().map((v, k) => Math.min(v, tile.size[k] - region.size[k]));
     redraw();
   } }));
