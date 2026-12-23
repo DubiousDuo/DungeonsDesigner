@@ -103,7 +103,8 @@ taken.
 1. Choose **Locked gate** in an opening 9 blocks wide.
 2. Choose **Key** where the key should be, and give both the same letter.
 
-The colour of the key follows the gate.
+The colour of the key follows the gate. With several Key regions of one letter there is still one key, at a random one of
+those places.
 
 ### Which way things face
 

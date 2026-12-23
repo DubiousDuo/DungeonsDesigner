@@ -2484,6 +2484,14 @@ function commitGhost() {
   if (turned) copies[picked] = { of: lifted.of, pos: to };
   return commit({ moved, copies }, true, null, null, turned ? picked : null);
 }
+// The window is about to close (app.py): save what was just typed or nudged, and wait for what is on its way.
+async function leaving() {
+  document.activeElement?.blur?.();
+  while (ghost && !carrying && (loading || lifted?.turning)) await new Promise(done => setTimeout(done, 50));
+  if (ghost && !carrying) await commitGhost();
+  await saving;
+  await regionSaves;
+}
 // show the thing where it is going, kept inside the map
 function aim(to) {
   const thing = thingOf(picked);

@@ -87,6 +87,10 @@ const either = numbers => numbers.length > 1 ? `${numbers.slice(0, -1).join(', '
 function regionHint(region) {
   const names = list => list.map(r => regionLabel(r, myRegions.indexOf(r))).join(', ');
   const letter = region.link, wide = wideOf(region);
+  if (region.kind === 'start') {
+    const first = myRegions.find(r => r.kind === 'start');
+    if (first !== region) return [`Not used. Players start at ${names([first])}. Delete one of them.`, true];
+  }
   if (region.kind === 'gate') {
     const look = lookOf(region);
     if (look && !look.widths[wide]) return [`This opening is ${wide} wide, and this style comes ${either(Object.keys(look.widths))} wide. It gets the ${builtWide(region, look)} wide one.`, true];
@@ -109,12 +113,12 @@ function regionHint(region) {
     if (wide !== want) return [`It is always ${want} blocks wide. This opening is ${wide}.`, true];
     if (region.kind === 'exitgate') return [both, false];
     const keys = linked(letter, 'key');
-    return keys.length ? [`Key: ${names(keys)}`, false]
+    return keys.length ? [keys.length > 1 ? `One key, at a random one of these: ${names(keys)}` : `Key: ${names(keys)}`, false]
       : [letter ? `No key yet. Add a Key region with the letter ${letter}.` : 'Choose a letter, then give a Key region the same one.', true];
   }
   if (region.kind === 'key') {
     const locks = linked(letter, 'lock');
-    return locks.length ? [`Opens: ${names(locks)}`, false]
+    return locks.length ? [`Opens: ${names(locks)}${linked(letter, 'key').length > 1 ? '. The key appears at a random one of its places.' : ''}`, false]
       : [letter ? `Nothing to open yet. Add a Locked gate with the letter ${letter}.` : 'Choose the letter of its locked gate.', true];
   }
   if (region.kind === 'reward') {

@@ -328,6 +328,7 @@ def place(tile, regions):
     doors = [dict(door) for door in tile.get("doors", [])]
     if any(region["kind"] == "start" for region in regions):
         areas = [area for area in areas if area.get("name") != "playerstart"]       # the new one replaces it
+    begin = next((region for region in regions if region["kind"] == "start"), None)
     for region, name in _named(regions):
         kind = region["kind"]
         if kind == "mobs":
@@ -340,7 +341,7 @@ def place(tile, regions):
             areas.append(_area("spawn", name, "nodefaultspawn", region))
         elif kind == "finish":
             areas.append(_area("trigger", name, "", region))
-        elif kind == "start":
+        elif kind == "start" and region is begin:       # the game would take the first too, and its own maps have one
             areas.append(_area("trigger", "playerstart", "playerstart", region))
         elif kind == "door":
             doors.append({"name": f"exit{len(doors)}", "pos": list(region["pos"]), "size": list(region["size"]), "tags": ""})
@@ -451,6 +452,8 @@ def notes(regions):
             title = {"fight": "Fight", "ambush": "Ambush"}.get(region["kind"], "Mobs standing here")
             title = f"{title} {region.get('link') or ''}".strip()
             out.append(f"\"{title}\" has no mobs, so it was left out.")
+    if len(of("start")) > 1:
+        out.append("Only one Player start can be used: the first one made.")
     traps = _traps(regions)
     for region in of("gate"):
         letter = region.get("link")

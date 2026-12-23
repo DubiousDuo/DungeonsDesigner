@@ -104,7 +104,7 @@ def _notes(tile, regions, name_of, flat):
         if region["kind"] == "ambush":                              # it comes to the players
             return []
         keys = of("key", region.get("link")) if region["kind"] == "lock" and region.get("link") else []
-        return keys[:1] + [region for region, _ in step]
+        return keys + [region for region, _ in step]           # the game puts the key at any one of its places
 
     done, stuck = 0, None
     while shut:

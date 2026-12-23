@@ -1452,7 +1452,18 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    busy, counting = 0, threading.Lock()        # how many requests that may change a file are running: app.py waits for them
+
     def do_POST(self):
+        with Handler.counting:
+            Handler.busy += 1
+        try:
+            self.answer()
+        finally:
+            with Handler.counting:
+                Handler.busy -= 1
+
+    def answer(self):
         # Only this viewer's own page may change things. A page elsewhere can't send this kind of request
         # here without asking first, and nothing here says yes.
         host = self.headers.get("Host", "")
