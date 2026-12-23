@@ -18,6 +18,9 @@ function showLook(look) {
   const sky = $('lookSky');
   if (look.skies && !sky.options.length) for (const name of look.skies) sky.add(new Option(name, name));
   if (look.sky) sky.value = look.sky;
+  const music = $('lookMusic');
+  if (look.skies && !music.options.length) music.add(new Option('None', '')), look.skies.forEach(name => music.add(new Option(name, name)));
+  music.value = look.music || '';
   for (const [field, id] of Object.entries(LOOK_BOXES)) $(id).value = look[field] || '';
   for (const [field, id] of Object.entries(TRIAL_BOXES)) $(id).value = look.trial?.[field] ?? '';
   $('lookPic').hidden = !look.picture;
@@ -42,6 +45,7 @@ $('lookSave').onclick = async event => {
   const look = {};
   for (const [field, id] of Object.entries(LOOK_BOXES)) look[field] = $(id).value;
   look.sky = $('lookSky').value;
+  look.music = $('lookMusic').value;
   const trial = {};
   for (const [field, id] of Object.entries(TRIAL_BOXES)) trial[field] = $(id).value;
   try {

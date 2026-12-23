@@ -43,8 +43,8 @@ There are two ways to play it:
   original back.
 - **Build as its own map** adds it to Custom Realms and leaves Creeper Woods alone. This needs UE4SS.
 
-**Name, story and picture…** sets the map's name, story, objective text, loading picture and sky. Anything left empty shows
-Creeper Woods' own. Pictures are cut to 16:9, and text is English only.
+**Name, story and picture…** sets the map's name, story, objective text, loading picture, sky and music. Anything left empty shows
+Creeper Woods' own. With no music chosen, a Custom Realms map is silent. Pictures are cut to 16:9, and text is English only.
 
 ## Regions
 
@@ -136,6 +136,12 @@ show it. An ambush that is an objective comes first.
 In a map with one ambush, its mobs spread over the area. With several, each ambush's mobs come from the middle of its area,
 so keep that spot clear.
 
+### A boss fight
+
+1. Make an **Ambush** with plenty of room and set **Kind** to **Boss fight**. It then plays the boss music.
+2. Add 1 boss as its mob: `redstonemonstrosity`, `namelessking`, `cauldronboss`, `archillager`, `jungleabomination`,
+   `wickedwraith`, `mooshroommonstrosity` or `geomancerancient`.
+
 ### A reward chest
 
 Make a **Reward chest** and give it the same letter as the ambush. The ambush has to start when a player steps in, and
@@ -204,7 +210,7 @@ combines them.
 ## Known limits
 
 - Your own maps can't have chests, scripts, or a reward you choose.
-- Custom Realms maps have no end cinematic, subtitles or music, and no name on the loading screen.
+- Custom Realms maps have no end cinematic or subtitles, and no name on the loading screen.
 - A copied merchant shares the original's stock.
 - Fire blocks, piston heads, redstone wire colour and the enchanting table's book don't show in the game. The added fire object
   works in the camp only.

@@ -219,6 +219,8 @@ def clean(regions, size, types):
                 made["after"] = True
             if region.get("burst") in BURSTS:
                 made["burst"] = region["burst"]
+            if region.get("boss"):                      # to the game a boss fight, which has music of its own
+                made["boss"] = True
         out.append(made)
     return out
 
@@ -527,7 +529,7 @@ def _arena(region, name, group, pinned, shown):
              for _ in range(region.get("waves", 1))]
     return {"stretch": "*", "interval": region.get("pause", 1), "rest-interval": 0, "start-time": 1,
             "prespawn-mob": BURSTS[region["burst"]][1] if region.get("burst") and region is shown else "",
-            "waves": waves, "gate": None}
+            "waves": waves, "gate": None, **({"is-boss": True} if region.get("boss") else {})}
 
 
 def _closing(regions, letter, where, asset):

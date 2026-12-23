@@ -674,7 +674,15 @@ function drawRegions() {
     starts.value = region.after ? 'after' : '';
     const box = el('label', 'Starts');
     box.append(starts);
-    parts.push(box);
+    const kind = el('select', undefined, { title: 'A boss fight plays the boss music', onchange: () => {
+      if (kind.value) region.boss = true; else delete region.boss;
+      redraw();
+    } });
+    kind.append(el('option', 'Ambush', { value: '' }), el('option', 'Boss fight', { value: 'boss' }));
+    kind.value = region.boss ? 'boss' : '';
+    const fight = el('label', 'Kind');
+    fight.append(kind);
+    parts.push(box, fight);
   }
   if (WITH_LINK.includes(region.kind)) {
     const letter = el('select', undefined, { onchange: () => { region.link = letter.value || undefined; redraw(); } });

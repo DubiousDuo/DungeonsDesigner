@@ -209,6 +209,11 @@ class Game:
                 return str(found).lower()
         return mymaps.DEFAULT_SKY
 
+    def music_of(self, group):
+        """The real level whose music a map of the user's own plays, or None."""
+        found = str(load_json(self.maps_dir / group / "map.json").get("music") or "").lower()
+        return found if found in ownmap.MISSIONS else None
+
     def look(self, group, words=None, picture=None, trial=None):
         """How a map of the user's own looks in the game: its words and loading picture. Given `words`, keep them;
         given `picture` ({"dxt": the picture's blocks in base64, "preview": a small jpeg as a data address}, or
@@ -224,6 +229,10 @@ class Game:
                 info["name"] = info["name"] or self.mine[group]     # a map always has a name
                 if str(words.get("sky", "")).lower() in ownmap.MISSIONS:
                     info["sky"] = str(words["sky"]).lower()
+                if "music" in words:
+                    info.pop("music", None)
+                    if str(words["music"]).lower() in ownmap.MISSIONS:
+                        info["music"] = str(words["music"]).lower()
                 fresh = home / "map.tmp"
                 fresh.write_text(json.dumps(info, indent=2), encoding="utf-8")
                 fresh.replace(home / "map.json")
@@ -254,6 +263,7 @@ class Game:
             out = {field: info.get(field, "") for field in maplook.FIELDS}
             out["name"] = info["name"]
             out["sky"] = self.sky_of(group)
+            out["music"] = self.music_of(group) or ""
             out["skies"] = sorted(ownmap.MISSIONS)
             out["trial"] = info.get("trial", {})
             out["picture"] = ("data:image/jpeg;base64," + base64.b64encode(shown.read_bytes()).decode()
@@ -1045,7 +1055,8 @@ class Game:
             if own:
                 files = ownmap.repack(files, self.inside_pak(source), levels.get(source) or self.read(source), changed,
                                       self.inside_pak(self.level_path(door)) if replace else ownmap.level_path(own),
-                                      sky=self.sky_of(own) if own in self.mine else None)
+                                      sky=self.sky_of(own) if own in self.mine else None,
+                                      music=self.music_of(own) if own in self.mine else None)
             looks, text_from = {}, None
             if own in self.mine:                        # its name, story and loading picture
                 home = self.maps_dir / own

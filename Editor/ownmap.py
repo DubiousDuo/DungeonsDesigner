@@ -31,12 +31,15 @@ MISSIONS = {
 NEW_FIRST, NEW_LAST = 200, 254
 
 
-def no_id(document, sky):
+def no_id(document, sky, music=None):
     """The level of a map made from nothing, the way the game takes it (tested in game 2026-12-19): NO "id" (the game
     refuses an id it doesn't know and sends the player back to camp), and the real level whose sky and light it
-    borrows named at the top as "ambience-level-id". Without that name the level is dark and crashes on leaving."""
+    borrows named at the top as "ambience-level-id". Without that name the level is dark and crashes on leaving.
+    music: the level whose music plays. The game goes by the mission, and a number of our own has none."""
     out = {key: value for key, value in document.items() if key != "id"}
     out["ambience-level-id"] = sky
+    if music:
+        out["music-override"] = music
     return out
 
 
@@ -72,13 +75,14 @@ def level_path(name):
     return f"{LOVIKA}/levels/{level_name(name)}.json"
 
 
-def repack(files, level_file, level, groups, packed_as, sky=None):
+def repack(files, level_file, level, groups, packed_as, sky=None, music=None):
     """The files of a level's own map.
 
     files: what the ordinary build would pack for this level. level_file: where the level sits in the pak.
     level: its document. groups: {group name in lower case: where its file sits in the pak} of the changed ones.
     A changed group is packed under a new name, so the real mission goes on using the game's.
     packed_as: where the level goes in the new pak. sky: for a map made from nothing, the real level it borrows its sky from.
+    music: the same for its music, if it has any.
     """
     own = {name: content for name, content in files.items() if name != level_file}
     listed = []
@@ -92,7 +96,7 @@ def repack(files, level_file, level, groups, packed_as, sky=None):
         listed.append(entry)
     document = {**level, "object-groups": listed}
     if sky:                                     # a map of the user's own
-        document = no_id(document, sky)
+        document = no_id(document, sky, music)
     own[packed_as] = json.dumps(document, separators=(",", ":")).encode()
     return own
 
