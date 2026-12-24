@@ -1087,9 +1087,12 @@ async function applyCells({ cells }, back) {
   showPicked();
 }
 
+const waitingSaves = new Map();                 // map -> its newest blocks, not on their way yet
 function saveBlocks(target) {
-  const body = { group: target.group, id: target.id, blocks: target.edited };
-  saving = saving.then(() => request('/api/setblocks', body))
+  const key = `${target.group}/${target.id}`, waits = waitingSaves.has(key);
+  waitingSaves.set(key, { group: target.group, id: target.id, blocks: target.edited });
+  if (waits) return;                             // the save that waits already takes these along
+  saving = saving.then(() => { const body = waitingSaves.get(key); waitingSaves.delete(key); return request('/api/setblocks', body); })
     .catch(error => status(`Could not save the blocks: ${error.message}`, undefined, true));
 }
 
@@ -1128,9 +1131,9 @@ addEventListener('keydown', e => {
   if (e.code === 'Escape') return void (e.repeat || showPause());
   if (pressed(e, 'build')) return leaveBuild();
   if (pressed(e, 'inventory')) return openInventory();
-  if (pressed(e, 'region')) return void (e.repeat || makeRegion());     // regions.js: your own maps
   if (digit) return takeSlot(digit - 1);
   if (selectionKey(e)) return;
+  if (pressed(e, 'region')) return void (e.repeat || makeRegion());     // regions.js: your own maps. After Ctrl+V, which pastes
   if (pressed(e, 'rotate')) {
     const info = hotbar[slot];
     if (!info || !turnable(info)) return toast(info ? `The ${niceName(info)} looks the same every way` : 'Nothing in hand');

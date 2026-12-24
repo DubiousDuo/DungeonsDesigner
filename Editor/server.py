@@ -16,13 +16,16 @@ import webbrowser
 import zipfile
 import zlib
 from array import array
+from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
+from urllib.request import urlopen
 
 HERE = Path(__file__).resolve().parent
 FALLBACK_PACK = "squidcoast"
 MINECRAFT_PACK = "mooncorecaverns"      # its block pictures are the closest to plain Minecraft's (compared by colour)
+MOST_CHANGES = 128 << 20                # bytes of one request with a map's changed blocks
 MOST_BUILDING = 256 << 20               # bytes of a schematic or structure file
 
 
@@ -104,6 +107,7 @@ class Game:
         self.mods = mods                        # the game's ~mods folder, if there is one
         self.builds = self.project.path.parent.parent / "Builds"
         self.edit_lock = threading.Lock()
+        self.opened = {}                        # "group/tile" -> the page that opened it last: only that one may save it
         self.imports_dir = self.project.path.parent / "Imported"
         self.brought = {file.lower(): label for label, one in importmap.imports(self.imports_dir).items()
                         for file in one["files"]}       # files that came with an imported map -> its label
@@ -149,7 +153,7 @@ class Game:
     def new_map(self, name, size=mymaps.SIZE):
         with self.edit_lock:
             try:
-                home = mymaps.create(self.maps_dir, name, size)
+                home = mymaps.create(self.maps_dir, name, size, {key.partition("/")[0] for key in self.project.tiles})
             except ValueError as error:
                 return {"problem": str(error)}
             self.add_map(home)
@@ -169,7 +173,8 @@ class Game:
         made = mcmap.make(boxes, mcblocks.Blocks(pack, pictured, kit), "", **area)
         with self.edit_lock:
             home = mymaps.keep(self.maps_dir, name, made["tile"], made["regions"], pack,
-                               {"minecraft": {"from": source, "at": made["origin"], "kit": kit}})
+                               {"minecraft": {"from": source, "at": made["origin"], "kit": kit}},
+                               {key.partition("/")[0] for key in self.project.tiles})
             self.add_map(home)
         return {"group": home.name, "id": home.name, "size": made["tile"]["size"], "origin": made["origin"],
                 "notes": made["notes"], "changed": made["changed"], "reach": made["reach"], "pack": pack}
@@ -186,7 +191,7 @@ class Game:
         info["number"] = number
         fresh = home / "map.tmp"
         fresh.write_text(json.dumps(info, indent=2), encoding="utf-8")
-        fresh.replace(home / "map.json")
+        edits.swap_in(fresh, home / "map.json")
         return number
 
     def free_number(self, group=None):
@@ -235,7 +240,7 @@ class Game:
                         info["music"] = str(words["music"]).lower()
                 fresh = home / "map.tmp"
                 fresh.write_text(json.dumps(info, indent=2), encoding="utf-8")
-                fresh.replace(home / "map.json")
+                edits.swap_in(fresh, home / "map.json")
                 self.mine[group] = info["name"]
             if trial is not None:
                 try:
@@ -244,7 +249,7 @@ class Game:
                     return {"problem": f"reward and modifiers: {error}"}
                 fresh = home / "map.tmp"
                 fresh.write_text(json.dumps(info, indent=2), encoding="utf-8")
-                fresh.replace(home / "map.json")
+                edits.swap_in(fresh, home / "map.json")
             if picture is not None:
                 for extra in ("picture.dxt1", "picture.jpg"):
                     (home / extra).unlink(missing_ok=True)
@@ -1050,7 +1055,9 @@ class Game:
                 packed(file, document)
             if not count and own not in self.mine:
                 return {"problem": "only imported maps have changes. Open one and press \"Build as its own map\""
-                        if left_out else "there are no changes to build yet"}
+                        if left_out else "there are no changes to build yet" + (
+                            ". The mod you built before is still in the game. Press \"Uninstall mod\" to take it out"
+                            if self.mods and (self.mods / edits.PAK_NAME).is_file() else "")}
             beside = bool(own) and not replace          # packed under a name of its own, beside the real level
             if own:
                 files = ownmap.repack(files, self.inside_pak(source), levels.get(source) or self.read(source), changed,
@@ -1101,11 +1108,12 @@ class Game:
                 try:
                     self.mods.mkdir(exist_ok=True)
                     if beside:                          # the mod for the mission and the old all-in-one pak go; other maps stay
-                        self.take_pak(edits.PAK_NAME)
+                        if self.take_pak(edits.PAK_NAME):
+                            notes.append("The mod made with \"Build mod\" was taken out of the game.")
                         self.take_pak(ownmap.LEGACY_PAK)
                     else:                               # the mod for the mission: no map of its own beside it
-                        for old in self.designer_paks():
-                            self.take_pak(old)
+                        if gone := sum([self.take_pak(old) for old in self.designer_paks()]):
+                            notes.append(f"Your Custom Realms maps were taken out of the game ({gone}). \"Build as its own map\" puts each back.")
                     self.take_pak(name)
                     (self.mods / name).write_bytes(built.read_bytes())
                     installed = str(self.mods / name)
@@ -1491,8 +1499,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(self.take_import(length))
             if self.path.startswith("/api/minecraftfile?"):
                 return self.send(self.take_building(length))
-            self.close_connection = self.close_connection or length > 8 << 20
-            body = json.loads(self.rfile.read(min(length, 8 << 20)) or b"{}")
+            if length > MOST_CHANGES:
+                self.close_connection = True
+                while length > 0 and (chunk := self.rfile.read(min(length, 1 << 20))):      # all of it, or the page never sees the answer
+                    length -= len(chunk)
+                return self.send({"error": "This map has too many changed blocks to save. Undo some of them."}, status=413)
+            body = json.loads(self.rfile.read(length) or b"{}")
+            if self.path in ("/api/setblocks", "/api/edit") or (self.path == "/api/regions" and body.get("regions") is not None):
+                mine, last = self.headers.get("X-Page"), self.game.opened.get(f"{body.get('group')}/{body.get('id') or body.get('group')}")
+                if mine and last and mine != last:
+                    return self.send({"error": "This map was opened in another window since. Open it here again to go on."}, status=409)
             if self.path == "/api/setup":
                 return self.send(self.first_run.start(*(str(body.get(k, "")) for k in ("game", "key", "into", "have"))))
             if self.path == "/api/edit":
@@ -1677,6 +1693,8 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/tiles":
                 return self.send(self.game.tile_list())
             if url.path == "/api/tile":
+                if self.headers.get("X-Page"):
+                    self.game.opened[f"{query['group']}/{query['id']}"] = self.headers["X-Page"]
                 return self.send(self.game.tile(query["group"], query["id"]))
             if url.path == "/api/blocks":
                 return self.send({"blocks": self.game.block_catalogue(query["group"], query["id"])})
@@ -1711,6 +1729,18 @@ class Server(ThreadingHTTPServer):
     allow_reuse_address = sys.platform != "win32"
 
 
+OTHER_PORTS = (18765, 28765, 38765)     # tried in this order when the usual one is taken. Fixed, so a page keeps its settings
+
+
+def is_designer(port):
+    """Whether what answers on that port is a Designer."""
+    try:
+        with urlopen(f"http://127.0.0.1:{port}/api/setup/status", timeout=2) as reply:
+            return "hasKey" in json.loads(reply.read(1 << 16))
+    except (OSError, ValueError, HTTPException):
+        return False
+
+
 def make_server(argv=None):
     """The viewer's server, ready to serve, its address and whether a browser was asked for."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -1728,8 +1758,10 @@ def make_server(argv=None):
         sys.exit(f"No game files found in {content}")
     mods = args.mods
     if not mods and saved.get("game"):
-        mods = Path(saved["game"]) / "Dungeons" / "Content" / "Paks" / "~mods"
-        mods = mods if mods.parent.is_dir() else None
+        try:
+            mods = firstrun.unpack.find_paks(saved["game"])[0].parent / "~mods"
+        except (ValueError, OSError):                       # the game was moved, or its drive is not there
+            mods = None
     mods = mods or edits.find_mods_folder()
 
     def ready(content, found_mods):
@@ -1738,11 +1770,18 @@ def make_server(argv=None):
     Handler.first_run = firstrun.Setup(ready)
     if content and not args.setup:
         ready(content, mods)
-    try:
-        server = Server(("127.0.0.1", args.port), Handler)
-    except OSError:
-        sys.exit(f"Dungeons Designer is already open (port {args.port} is in use).\nClose the other window first.")
-    address = f"http://127.0.0.1:{args.port}/"
+    server = None
+    for port in (args.port, *OTHER_PORTS):
+        try:
+            server = Server(("127.0.0.1", port), Handler)
+            break
+        except OSError:                                     # taken: by another Designer, or by another program
+            if is_designer(port):
+                sys.exit(f"Dungeons Designer is already open (port {port} is in use).\nClose the other window first.")
+    if not server:
+        sys.exit("Dungeons Designer could not start: other programs use all of its ports "
+                 f"({', '.join(map(str, (args.port, *OTHER_PORTS)))}).")
+    address = f"http://127.0.0.1:{port}/"
     found = f"{len(Handler.game.groups)} object groups found" if Handler.game else "First run: set up in the browser"
     print(f"Dungeons Designer: {address}  (close this window to stop)\n{found}.")
     return server, address, args.open

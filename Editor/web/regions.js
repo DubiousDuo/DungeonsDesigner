@@ -461,8 +461,11 @@ function chooseAt(x, y) {
 // Ctrl+C, X, V copy, cut and paste the chosen region; Ctrl+Z and Ctrl+Y undo and redo changes to regions.
 function stepRegions(back) {
   const from = back ? undoStack : redoStack, to = back ? redoStack : undoStack;
+  if ((back ? past : future).at(-1)?.when > (from.at(-1)?.when || 0)) {                        // that one is viewer.js's to undo
+    if (!editing) (back ? undo : redo)();                       // which listens in Prefab mode only
+    return !editing;
+  }
   if (!from.length) return false;
-  if (editing && (back ? past : future).at(-1)?.when > from.at(-1).when) return false;       // that one is viewer.js's to undo
   const before = myRegions.map(region => JSON.stringify(region));
   to.push(stepped({ list: JSON.stringify(myRegions) }));
   myRegions = JSON.parse(from.pop().list);
@@ -480,7 +483,7 @@ function stepRegions(back) {
 addEventListener('keydown', e => {
   if (!(e.ctrlKey || e.metaKey) || e.altKey || e.repeat || building || flying || !ownMap()
       || e.target.matches('input, select, textarea') || document.querySelector('dialog[open]')) return;
-  const region = myRegions[chosenRegion], code = e.code || `Key${e.key.toUpperCase()}`;
+  const region = myRegions[chosenRegion], code = /^[a-z]$/i.test(e.key) ? `Key${e.key.toUpperCase()}` : e.code;
   if (!['KeyC', 'KeyX', 'KeyV', 'KeyZ', 'KeyY'].includes(code) || !regionsReady()) return;
   let done = false;
   if (code === 'KeyC' && region) {

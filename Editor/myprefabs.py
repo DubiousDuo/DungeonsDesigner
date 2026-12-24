@@ -2,8 +2,10 @@
 import json
 import re
 
+import edits
+
 LIMIT = 131072                                                # the same most blocks as one selection
-NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _\-]{0,39}")
+NAME = re.compile(r"[^\W_][\w \-]{0,39}")
 RESERVED = re.compile(r"(con|prn|aux|nul|com\d|lpt\d)", re.I)    # not allowed as file names on Windows
 
 
@@ -17,7 +19,7 @@ def folder(devkit):
 
 def _path(folder, name):
     if not isinstance(name, str) or not NAME.fullmatch(name.strip()) or RESERVED.fullmatch(name.strip()):
-        raise ValueError("A name is up to 40 letters, numbers, spaces, - or _")
+        raise ValueError("That name can't be used. Use up to 40 letters, numbers, spaces, - and _")
     return folder / f"{name.strip()}.json"
 
 
@@ -36,7 +38,10 @@ def load(folder, name):
 
 
 def save(folder, name, size, ids, data, replace=False):
-    path = _path(folder, name)
+    try:
+        path = _path(folder, name)
+    except ValueError as problem:                       # the user typed it, so it is no crash
+        return {"error": f"{problem}."}
     total = size[0] * size[1] * size[2]
     if not (len(size) == 3 and all(isinstance(v, int) and v > 0 for v in size) and total <= LIMIT
             and len(ids) == total == len(data)
@@ -47,7 +52,7 @@ def save(folder, name, size, ids, data, replace=False):
     folder.mkdir(parents=True, exist_ok=True)
     fresh = path.with_suffix(".tmp")
     fresh.write_text(json.dumps({"size": size, "ids": ids, "data": data}, separators=(",", ":")), encoding="utf-8")
-    fresh.replace(path)
+    edits.swap_in(fresh, path)
     return {"saved": path.stem}
 
 

@@ -347,6 +347,7 @@ async function openWholeMap(name) {
     status(`Laying out ${name}…`, 0);
     const layout = await getJson(`/api/layout?name=${encodeURIComponent(name)}`);
     if (!layout.tiles?.length) throw new Error('no tiles to show');
+    await saving;                                              // so the tile is read with its last edits
     around?.drop();
     around = surroundings(layout);
     around.current = Math.max(0, layout.tiles.findIndex(p => p.label === 'start'));

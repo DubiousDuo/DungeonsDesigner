@@ -150,7 +150,7 @@ def load(home):
 def save(home, regions):
     fresh = home / "regions.tmp"
     fresh.write_text(json.dumps(regions, indent=2), encoding="utf-8")
-    fresh.replace(home / "regions.json")
+    edits.swap_in(fresh, home / "regions.json")
 
 
 def adopt(home):
@@ -177,7 +177,7 @@ def adopt(home):
         backup.write_bytes(path.read_bytes())
     fresh = home / "objectgroup.tmp"
     fresh.write_text(json.dumps(document), encoding="utf-8")
-    fresh.replace(path)
+    edits.swap_in(fresh, path)
 
 
 def has_start(home):

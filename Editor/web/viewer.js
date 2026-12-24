@@ -470,8 +470,9 @@ async function inflate(b64) {
 const GONE = 'Dungeons Designer has stopped. Open it again to continue.';
 // What the server says went wrong, as a sentence.
 const say = problem => problem[0].toUpperCase() + problem.slice(1) + (/[.!?]$/.test(problem) ? '' : '.');
+const PAGE = crypto.randomUUID();             // tells the server which window this is
 async function getJson(url) {
-  const reply = await fetch(url).catch(() => { throw new Error(GONE); });
+  const reply = await fetch(url, { headers: { 'X-Page': PAGE } }).catch(() => { throw new Error(GONE); });
   const body = await reply.json();
   if (body.error) throw new Error(body.error);
   return body;
@@ -2249,7 +2250,7 @@ function select(key) {
 }
 
 async function request(url, body = {}) {
-  const reply = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  const reply = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Page': PAGE }, body: JSON.stringify(body) })
     .catch(() => { throw new Error(GONE); });
   const out = await reply.json();
   if (out.error) throw new Error(out.error);
@@ -2504,17 +2505,36 @@ function aim(to) {
   mark();
 }
 
+// The chosen mobs and chests of the open map, exactly as given: "Reset this location" and its undo.
+async function putChosen({ spots = {}, kinds = {} }) {
+  const ask = { group: tile.group, id: tile.id };
+  for (const n of new Set([...Object.keys(tile.spots || {}), ...Object.keys(spots)])) {
+    const spot = spots[n];
+    const here = await request('/api/here', { ...ask, region: +n, key: `spot:${n}`, choice: spot ? { mob: spot.mob, count: spot.count || 1 } : null });
+    if (tile.regions[n]) tile.regions[n].name = spot ? spot.mob : here.spot?.game || '';
+  }
+  for (const key of new Set([...Object.keys(tile.chestKinds || {}), ...Object.keys(kinds)])) {
+    await request('/api/chest', { ...ask, key, kind: kinds[key]?.kind || null });
+  }
+  tile.spots = { ...spots };
+  tile.chestKinds = { ...kinds };
+  buildOutlines();
+}
+const chosenNow = () => ({ spots: tile.spots || {}, kinds: tile.chestKinds || {} });
+
 async function undo() {
   if (!past.length || loading) return;
   if (past.at(-1).cells) { const change = past.pop(); future.push(stepped(change)); return applyCells(change, true); }
-  const now = changes();
-  if (await commit(past[past.length - 1], false)) { past.pop(); future.push(stepped(now)); showPicked(); }
+  const step = past[past.length - 1], now = { ...changes(), ...(step.chosen && { chosen: chosenNow() }) };
+  if (step.chosen) await putChosen(step.chosen);
+  if (await commit(step, false)) { past.pop(); future.push(stepped(now)); if (step.chosen) await redrawModels(); showPicked(); }
 }
 async function redo() {
   if (!future.length || loading) return;
   if (future.at(-1).cells) { const change = future.pop(); past.push(stepped(change)); return applyCells(change, false); }
-  const now = changes();
-  if (await commit(future[future.length - 1], false)) { future.pop(); past.push(stepped(now)); showPicked(); }
+  const step = future[future.length - 1], now = { ...changes(), ...(step.chosen && { chosen: chosenNow() }) };
+  if (step.chosen) await putChosen(step.chosen);
+  if (await commit(step, false)) { future.pop(); past.push(stepped(now)); if (step.chosen) await redrawModels(); showPicked(); }
 }
 
 // The objects of the open tile read again, without moving the camera or losing undo.
@@ -2546,17 +2566,11 @@ $('resetPlace').onclick = async () => {
     const { backup } = await request('/api/backup');          // first, so it can't be lost with the page
     ghost = null;
     picked = null;
-    for (const n of Object.keys(tile.spots || {})) {
-      const here = await request('/api/here', { group: tile.group, id: tile.id, region: +n, key: `spot:${n}`, choice: null });
-      tile.regions[n].name = here.spot?.game || '';
-    }
-    tile.spots = {};
-    const kinds = Object.keys(tile.chestKinds || {});
-    for (const key of kinds) await request('/api/chest', { group: tile.group, id: tile.id, key, kind: null });
-    tile.chestKinds = {};
-    if (kinds.length) await redrawModels();
-    buildOutlines();
+    const chosen = chosenNow();
+    await putChosen({});
     if (await commit({ moved: {}, copies: {}, edited: {} })) {
+      past.at(-1).chosen = chosen;
+      await redrawModels();
       showPicked();
       status(`${tile.id} is back to default · Ctrl+Z undoes it · a copy of your project is in ${backup}`);
     }
@@ -2661,6 +2675,8 @@ $('undo').onclick = undo;
 $('redo').onclick = redo;
 $('putBack').onclick = () => {
   const moved = { ...tile.moved };
+  const step = tile.movable[picked].pos.map((v, i) => v - placeOf(picked)[i]);
+  for (const rider of ridersOf(picked)) moved[rider] = placeOf(rider).map((v, i) => v + step[i]);     // what stands on it goes too
   for (const key of together(picked)) delete moved[key];
   commit({ moved, copies: tile.copies });
 };
@@ -3166,7 +3182,15 @@ try {
 } catch { /* nothing usable was saved */ }
 
 const codeOf = e => e.code.replace(/^(Shift|Control|Alt|Meta)Right$/, '$1Left');      // either side will do
-const chordOf = e => (e.ctrlKey || e.metaKey ? 'Ctrl+' : '') + (e.altKey ? 'Alt+' : '') + (e.shiftKey ? 'Shift+' : '') + codeOf(e);
+// With Ctrl a letter goes by what is printed on the key, which on a German or French keyboard is not where it is on a US
+// one. Not the keys to walk with while Ctrl sprints: on a French keyboard Ctrl+Z is then "forward".
+const chordCode = e => {
+  const code = codeOf(e);
+  if (!(e.ctrlKey || e.metaKey) || !/^[a-z]$/i.test(e.key)) return code;
+  if (building && binds.sprint === 'ControlLeft' && ['forward', 'back', 'left', 'right'].some(id => binds[id] === code)) return code;
+  return `Key${e.key.toUpperCase()}`;
+};
+const chordOf = e => (e.ctrlKey || e.metaKey ? 'Ctrl+' : '') + (e.altKey ? 'Alt+' : '') + (e.shiftKey ? 'Shift+' : '') + chordCode(e);
 // Shift also means "faster", so a key bound on its own still works with Shift held.
 // The same goes for Ctrl while it is held to sprint.
 const pressed = (e, id) => chordOf(e) === binds[id] || (!binds[id].includes('+') && (chordOf(e) === `Shift+${binds[id]}`

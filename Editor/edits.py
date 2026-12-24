@@ -723,7 +723,7 @@ class Project:
         fresh = self.path.with_suffix(".tmp")
         kept = {"tiles": self.tiles, **({"missions": self.missions} if self.missions else {})}
         fresh.write_text(json.dumps(kept, indent=2), encoding="utf-8")
-        fresh.replace(self.path)
+        swap_in(fresh, self.path)
 
 
 def wide(region):
@@ -762,6 +762,18 @@ def spotted(tile, spots):
 
 
 # ---- the mod file ----------------------------------------------------------
+def swap_in(fresh, path):
+    """Put a file just written in the place of the old one. A virus scanner or a backup that is reading the old one
+    makes Windows refuse for a moment, so it is tried again for a second."""
+    until = time.monotonic() + 1.2
+    while time.monotonic() < until:
+        try:
+            return fresh.replace(path)
+        except PermissionError:
+            time.sleep(0.015)
+    return fresh.replace(path)
+
+
 def write_pak(path, files):
     """An uncompressed, unencrypted version 3 .pak, the kind Dungeons loads from its ~mods folder.
 
@@ -783,7 +795,7 @@ def write_pak(path, files):
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     fresh = Path(path).with_suffix(".tmp")
     fresh.write_bytes(bytes(body + index) + footer)
-    fresh.replace(path)
+    swap_in(fresh, path)
 
 
 def find_mods_folder():

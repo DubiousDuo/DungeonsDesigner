@@ -108,19 +108,19 @@ def level(tile_id, pack=PACK):
     }
 
 
-def create(folder, name, size=SIZE):
+def create(folder, name, size=SIZE, taken=()):
     """Write a new empty map under `folder` (Projects/Maps) and give its own folder."""
     size = check_size(size)
     # the player start and the door are regions like any other: they can be moved, copied, resized and deleted
     return keep(folder, name, tile("", size), [
         {"kind": "start", "pos": [size[0] // 2 - 2, GROUND + 1, size[2] // 2 - 2], "size": [5, 1, 5], "mobs": []},
-        {"kind": "door", "pos": [size[0] - 1, GROUND + 1, door_at(size[2])], "size": [1, 1, DOOR_WIDE], "mobs": []}])
+        {"kind": "door", "pos": [size[0] - 1, GROUND + 1, door_at(size[2])], "size": [1, 1, DOOR_WIDE], "mobs": []}], taken=taken)
 
 
-def keep(folder, name, piece, regions, pack=PACK, about=None):
+def keep(folder, name, piece, regions, pack=PACK, about=None, taken=()):
     """Write a map of one piece under `folder`, with block pictures from `pack`, and give its own folder."""
     name = " ".join(str(name).split())[:40]
-    made = slug(name, {p.name for p in folder.iterdir()} if folder.is_dir() else set())
+    made = slug(name, {p.name for p in folder.iterdir()} | set(taken) if folder.is_dir() else set(taken))
     if not made:
         raise ValueError("the name needs letters or numbers")
     home = folder / made

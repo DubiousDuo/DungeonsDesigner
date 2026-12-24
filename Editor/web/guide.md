@@ -155,7 +155,7 @@ map.
 - It needs UE4SS. The [Dungeons Mod Manager](https://github.com/DubiousDuo/Dungeons-Mod-Manager) can install it, and starts the
   game with it.
 - Each map is one file, `zz_Designer_<map>.pak`, so building one leaves the others alone. The Mod Manager can turn them on and
-  off.
+  off. **Build mod** takes them all out of the game, and the other way round. **Build as its own map** puts each back.
 - A finished map pays a random normal reward.
 - Your map has Creeper Woods' look and sound, and no end cinematic.
 - Play offline and alone. Multiplayer is not supported.
