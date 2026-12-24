@@ -90,6 +90,7 @@ wool:10: amethyst_block budding_amethyst
 stained_hardened_clay:1: honey_block honeycomb_block resin_block resin_bricks chiseled_resin_bricks
 wool:5: slime_block
 sponge: wet_sponge
+pumpkin: pumpkin
 hay_block: target bee_nest beehive
 planks:1: barrel composter loom lectern crafter
 crafting_table: cartography_table fletching_table smithing_table
@@ -243,10 +244,39 @@ def _wooden(shape, wood, have):
     return NUMBERS[OUT], 0                              # hanging signs
 
 
+# Blocks whose low two bits of data say which way they face, where the kit's table has some of the four mixed up.
+TURNED = {"cocoa", "carved_pumpkin", "anvil", "chipped_anvil", "damaged_anvil", "repeater", "comparator"}
+
+
+def _put_right(name, have):
+    """Where the kit's table does not fit a world that was not built for the kit, checked against the game's own maps. Or None."""
+    if name in ("water", "lava"):                       # 8 and up: falling
+        return (NUMBERS[name], int(have.get("level", 0))), True
+    if name in TURNED and have.get("facing") in ("south", "west", "north", "east") and (found := _kit(name, have)):
+        return (found[0], found[1] & ~3 | ("south", "west", "north", "east").index(have["facing"])), True
+    # the game made an invisible block of the brown one, stem and all
+    if name == "mushroom_stem":
+        return _spelled("red_mushroom_block:10"), True
+    if name == "brown_mushroom_block":
+        return _spelled("planks:3"), False
+    if name == "red_mushroom_block":                    # which of its sides are red: 1 to 9 like the keys of a phone, seen from above
+        red = {side for side in ("north", "south", "east", "west", "up", "down") if str(have.get(side, "true")) == "true"}
+        if len(red) == 6 or not red - {"down"}:
+            return _spelled("red_mushroom_block:14" if red - {"down"} else "red_mushroom_block:0"), True
+        column = 0 if "west" in red else 2 if "east" in red else 1
+        row = 0 if "north" in red else 2 if "south" in red else 1
+        return _spelled(f"red_mushroom_block:{1 + column + 3 * row}"), True
+    if name in ("cornflower", "lily_of_the_valley"):    # the game has the first nine flowers only
+        return _spelled({"cornflower": "red_flower:1", "lily_of_the_valley": "red_flower:6"}[name]), False
+    return None
+
+
 def _named(name, have, kit):
     """The Dungeons block for a Minecraft name, and whether it is the same block (True), one like it (False) or a guess
     because the name is unknown (None)."""
     space, _, name = name.rpartition(":")
+    if not space and not kit and (better := _put_right(name, have)):
+        return better
     if not space and (kit or not STAND_INS.search(name)):
         if found := _kit(name, have):
             return found, True
@@ -348,6 +378,8 @@ def _numbered(number, data):
     """The same for the numbers Minecraft used up to 1.12."""
     if number == 3 and data == 2:
         return (NUMBERS["podzol"], 0), True
+    if number == 99:                                    # the brown mushroom: invisible in the game
+        return _spelled("red_mushroom_block:10" if data in (10, 15) else "planks:3"), data in (10, 15)
     if number in OLD:
         to, value = _spelled(OLD[number])
         kept = OLD[number].endswith("=")
