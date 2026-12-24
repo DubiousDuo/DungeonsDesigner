@@ -367,6 +367,10 @@ Players could mitigate environmental conditions through:
 - Shelter. **[Possible]** *(was Plausible. Tested December 22: a script looked straight up and could tell open sky from something overhead. Our own maps can also mark regions)*
 - Alternative routes. **[Plausible]**
 
+> **Found (December 23):** the potion is its own item slot, as you thought: one built-in slot of the type "health potion", beside melee, ranged, armor and the three artifacts. By the look of its code, the slot takes any item without checking the kind. The game already has eight other potions built the same way (Strength Potion, Swiftness Potion, Oakwood Brew, Shadow Brew, Burning Brew, Sweet Brew, Dense Brew and Potion of Water Breathing). Those are the ones that drop on the ground during a mission; they have no slot of their own. The save has no place for the potion slot, so a mod has to remember the choice itself.
+>
+> **Tested (December 24):** the slot accepted all eight of the game's other potions (Strength, Swiftness, Shadow Brew, Burning Brew, Oakwood Brew, Sweet Brew, Dense Brew, Water Breathing). The button shows the new potion by itself, and drinking it works. The game gives these potions no cooldown in the slot, so the test page starts one itself, as long as the health potion's (45 seconds). A brew of our own, your Berserker Brew, changed melee and ranged damage for 30 seconds and ended by itself. Its bonuses add up with your gear's: melee went from 130% to 180%, ranged from 120% to 45%.
+
 Environmental conditions could also interact with stamina:
 
 - Heat increases stamina consumption. **[Possible]**
@@ -590,6 +594,33 @@ This phase introduces high-intensity bullet-hell patterns alongside spatial and 
 • Void Bursts and temporal rewind: The dragon fires localized, high-energy Void Bursts at positions players previously occupied, then rewinds the arena state—snapping players back into mid-air over destroyed terrain and requiring rapid Elytra deployment to recover. **[Unsure]** *(Elytra exists; putting the arena back is the harder half. Found December 22: another boss's void projectile, `BP_PerfectFormVoidSlug_Final`, is fired three at a time by the launcher mentioned above)*
 • Recursive shard depletion: Rather than relying on a single oversized health pool, the dragon's health bar is divided into sub-stages. Depleting a sub-stage ejects one of the Orb's constituent shards completely drained of its elemental power, permanently stripping away a portion of the dragon's maximum health and escalating the encounter's intensity. **[Unsure]**
 
+### 12.6 Pseudo-procedural maps **[Plausible]**
+
+*Idea logged December 23, 2026. Untried.*
+
+Use one hand-built map with a fixed layout, and vary which routes are open each run by controlling the key carriers: the mobs that are killed to get the key for a locked gate. A gate whose key carrier is removed, or never spawned, stays locked, so that route is closed for the run.
+
+Reference: the cave maze in Lumber Tycoon 2, where each play randomizes which pathways are open or blocked.
+
+- Removing or not spawning chosen key carriers at level start (for example from `GameBP:OnLevelStarted`). **[Plausible]** *(scripts can spawn mobs and they behave normally; removing a specific placed one is untried)*
+- Choosing which gates stay locked from a seed, so a run can be shared or replayed. **[Plausible]**
+- Guaranteeing the start, objectives and exit stay reachable whatever the seed picks. **[Plausible]** *(our own logic; the main risk is a soft-lock with no key anywhere)*
+- Moving objectives, chests and mob groups so they follow the open routes. **[Unsure]**
+- Telling the player a gate is meant to stay locked this run (a visible cue), so it doesn't read as a bug. **[Unsure]**
+- Multiplayer: every player must see the same locked gates. **[Unsure]**
+
+Possible uses: Endless Mode floors (12.2), Daily Trials variants (§11), the Void and Inverted World arenas (12.3).
+
+To decide: whether to remove carriers or never spawn them (not spawning is probably simpler and safer), and how many gates a map needs before runs feel different.
+
+> **Tested (December 23):** gates with a key, and gates that a button or a fight opens, work in our own maps.
+>
+> **Looked up (December 23), not tried in our own maps:**
+> - The game can already vary its routes without a script. In its own levels, 179 of 652 stretches pick one map piece out of several, often with a weight for each, and side paths can have a probability. So a map could have two or three versions of the same piece, one with the way open and one with it blocked.
+> - That way, objectives, chests and mobs could be part of each version, so they would follow the open route.
+> - In the game's level files a key belongs to a spot, not to a mob: each locked gate names the place where its key appears (93 times, always one place). With several places, the game most likely puts one key at a random one of them. A mob that drops the key would probably need a script.
+> - The game makes each level from a seed, and has a console command to force one (`Dungeons.level.forcedseed`). That could be the way to share or replay a run. In multiplayer all players probably get the same seed, but that was not checked.
+
 ---
 
 ## 13. Modding and Development Toolkit **[Possible, built and released]**
@@ -635,6 +666,56 @@ A fourth tab on the mission map, **Custom Realms**, where installed mods add the
 A runtime extension has already demonstrated the potential to add equipment slots to the game's existing six-slot system in under 200 lines of code. However, native registration and the final implementation remain unresolved.
 
 The longer-term objective is to make the game's underlying systems accessible enough that other developers can build substantial content without having to independently reverse-engineer everything.
+
+### Map-making algorithms for Dungeons Designer **[Plausible]**
+
+*Added December 23, 2026.*
+
+- **Escape checker:** a modified flood fill that checks for spots where people can escape the map or jump out of it.
+- **Chokepoint finder:** a modified A* that finds chokepoints in maps, which are perfect spots for map region doors.
+
+> **Looked up:** the Designer already walks a map from the Player start, to check that players can reach what opens each gate. The escape
+> checker could build on that: add jumping and falling, then mark every spot where the walk gets over the edge.
+>
+> **Tested:** the need for it is real. In the 4096 x 127 x 4096 size test, the player walked off the edge of the map.
+>
+> **Idea:** A* finds one shortest route, so the finder has to block that route's narrowest spot and search again. A spot that every
+> route needs is a true chokepoint. A "minimum cut" search gives the narrowest line between two places directly, and its width would be
+> the size of the gate.
+
+**Finding good spots**
+
+- **Room splitter:** measures how far every spot is from a wall. Wide areas become rooms, narrow parts become corridors. Build this one
+  first: the ambush, break point, secret and pacing ideas all get easier with it.
+- **Ambush finder:** looks for rooms with enough open space, few ways out and a place on the main route. The chokepoint finder gives
+  it the gates.
+- **Break point finder:** looks for calm spots just after a fight or a chokepoint, spaced evenly along the route. Good for supply chests.
+  > **Note:** the Designer can't place ordinary chests in our own maps yet, only reward chests from an ambush. It could mark the spots
+  > now, but the supply chests themselves need that solved first.
+- **Secret finder:** finds dead ends and scores them by how far off the main route they are. A longer detour deserves a better reward.
+
+**Checking how a map plays**
+
+- **Pacing line:** walks from start to end and shows where the fights, breaks and long empty stretches are.
+- **Traffic map:** sends hundreds of pretend players through and colors the ground by how often it's used. Shows the parts nobody would
+  visit.
+- **Hidden spot checker:** the camera always looks down at the same angle, so a tall wall can hide players and mobs. This marks every spot
+  where that happens.
+  > **Found (December 23, 2026):** the angle is the same, but not the side. The game most likely turns the map, not the camera. A piece's
+  > `rotations` in the level file lists the ways it may be turned. Creeper Woods' first piece is fixed at 0 and always starts the same
+  > way. The F7 test map replaced its level file with one that has no `rotations`, and it started in different directions. So check all
+  > four directions, or only one if the map's direction is fixed, and suggest the direction that hides the least.
+
+**Building the land**
+
+- **Smart zones:** cuts flat land into big zones and peaks into small ones, instead of making them all the same size (a "quadtree"). Could
+  save the Open World (section 19) a lot of memory.
+  *(Worked out December 23: for a 2048 region with peaks, about 900 zones of mixed sizes would bring 8.6 GB down to about 7.1 GB, without patching the game. With 20,000 zones it would be about 6.6 GB. The lowest possible is about 6.5 GB, because the game itself and the drawn surface take the rest. Tested the same day: 898 mixed zones loaded in about 40 seconds and brought 8.25 GB down to 7.2 GB. Zones fitted to the slopes, of any width and length, store another quarter fewer blocks: 7.1 GB. Measured what the rest is: the ground is about 30,000 small mesh parts of 16 blocks wide, and the bookkeeping for each part costs more memory than the blocks do. Parts of 32 blocks could save about another 0.8 to 1 GB, but that needs a change to the running game. Tried the same day with parts of 64: 5.8 GB, of which 3.7 GB in RAM.)*
+- **Even scatter:** spreads trees, rocks and mobs so they look random but never clump up.
+
+**A setting that goes with these**
+
+- **Map direction:** random, or fixed one of the four ways. Today the Designer only fixes it when a map has parts that need it.
 
 ---
 
@@ -1020,6 +1101,66 @@ This would allow the project to retain its existing handcrafted dungeon environm
 The overworld could also provide additional opportunities for mining, quests, environmental conditions, enemy encounters and resource gathering.
 
 Whether the entire overworld should exist as one continuous environment or be divided into interconnected regions remains undecided.
+
+> **Tested (December 23):** a 4096 × 4096 world, 256 blocks high, loaded as one map cut into 256 zones. It took about 4 to 5 minutes and 25 GB of memory, too much for a normal PC. Most of the memory that is left after cutting it into zones probably goes to the drawn surface, which zones cannot shrink. So regions look like the way to go.
+>
+> **Tested (December 23):** a region of 2048 × 2048 with peaks took about 55 seconds to load and about 8.3 GB while playing, 5.8 GB of it in memory. That should fit a PC with 16 GB. 128 FPS on top of a peak.
+>
+> **Estimated, not measured:** 1024 × 1024 needs 4 to 5 GB and 15 to 20 seconds.
+>
+> **Tested (December 22):** a script can start another mission from inside a mission.
+>
+> **Tested (December 23):** two 2048 regions with a portal between them, 5 trips in a row. Each took 54 to 59 seconds, and memory stayed at 7.7 to 7.8 GB.
+>
+> **Tested (December 23):** the game has its own switch to leave out faces that point away from the camera. It saved about 0.2 GB, with no difference to see.
+>
+> **Tested (December 23):** leaving a 2048 × 2048 map for the camp gave its memory back within 2 seconds. So only one region is in memory at a time.
+>
+> **Looked up, for the look of the crossing:**
+> - The game has ready-made ways through: Nether portals in nine styles (one is Creeper Woods), the End portal, cave and temple doors, the Tower's fire doors. The normal ones only lead to another spot in the same map, so a script would have to start the next map instead.
+> - The game's own function for starting a map with a loading screen takes a fade-out and a fade-in time.
+>
+> **Plan for the look:**
+> 1. Put borders where the view is blocked anyway: a cave, a gorge, a gate, a portal. Keep high peaks away from them: from the top of one you can see very far, although the fog hides most of it.
+> 2. Copy a strip of the next region (about 50 blocks) behind the border as scenery. It should cost about 5% more memory.
+> 3. Build the same few blocks around the door on both sides, so you come out where you went in.
+> 4. Fade out, and use a picture of the region you are entering as the loading picture.
+>
+> **Idea for the story (December 23):** the Arch-Illager accidentally fragmented the world into its own bodies, so between them are long bridges, or something similar to that. Basically just a decently long walk: 30 to 60 seconds, whatever is needed. The next region gets built during the walk.
+>
+> **Idea (December 23):** no loading screen at all. The next region gets built while you play, behind something that keeps you busy (a tunnel, a lift, someone who talks too much), and then the door opens.
+>
+> **Looked up (December 23):** it doesn't look impossible.
+> - The game builds a map's ground in background jobs and picks up the finished parts every frame. That was about 27 of the last test's 41 seconds.
+> - It has an actor that builds a loose piece of ground when it is spawned, and a script can fill in its settings. It builds in one go, so every piece would be a short freeze: roughly 0.1 seconds for a small one (an estimate).
+> - Enemy way finding is made while playing, only around those who need it.
+> - Not known: whether you can stand on such a piece, whether removing it gives the memory back, and how to bring in what belongs to a map (enemies, chests, gates).
+>
+> **Tested (December 23):** a script added a piece of ground of 512 × 512 blocks while playing. The game stood still for 2.6 seconds, plus one slow frame of 1 second, and then you could stand on it. 256 × 256 took 0.7 seconds plus 0.3. Removing it gave most of the memory back. A zombie on it did not walk, because the game had no paths there: a map has a box for paths for every tile, and new ground has none. With a box of its own the zombie walked normally.
+>
+> **Found (December 23):** most of the time goes into solid blocks that nobody sees; air costs almost nothing. So new ground should be hollow: only the top few blocks, and enough under a step to close it.
+>
+> **Better idea (December 23):** "We priority load the closest chunks and lazy load the other ones, that way it doesn't even really need to be a long transition, we might not even need a transition, we make our own chunk loading, but for MCD."
+>
+> **Tested (December 23):** building all of 1024 × 1024 at once ran badly at every speed, but once it was there it cost nothing. So only what is around you should be built. A test world of 2048 × 2048 in chunks of 16 × 16 is made.
+>
+> **Tested (December 23):** the chunk loading works in the game: 5.5 ms for a chunk, 8.4 to 8.9 ms a frame, about 2.9 GB of memory against 7 for the whole map. The game then killed the player about 30 blocks from the start, where the start map ends.
+>
+> **Found:** the game kills everyone outside its own tiles, at any height, unless the level file has `"death-outside": false`. Then it builds invisible walls around the tiles instead, 40 blocks high, so a made world has to float above them.
+>
+> **Tested (December 23):** that works: no death and no wall, more than 200 blocks from the start map. With 128 blocks around the player there are small stutters, 64 is "quite good" on a decent processor.
+>
+> **Found:** every chunk border shows a bright line, because the game lights up the edge of any ground that ends. A chunk's file can also hold the ground beside it without drawing it, which should remove the line and makes the chunk cheaper. Made, and it loads; whether the lines are gone is not confirmed yet.
+>
+> **Tested (December 23):** 48 blocks around the player is probably the sweet spot. At 32 you can see ground appear in the top right corner. Loading what the camera sees, instead of a circle, is made but not tested yet.
+>
+> **Found:** about 93% of the time for one chunk is the game reading the textures of all blocks again, every time. A small mod that skips this is made.
+>
+> **Tested (December 23):** it works in the game. Making a chunk takes under 1 ms instead of 5, and even 128 blocks around the player at very high speed left no hole on screen.
+>
+> **Found (December 23):** a real Minecraft 1.18.2 world (Tectonic) can be turned into these chunks at its full height of 384 blocks, trees, water and snow included. 1312 × 1312 blocks take under a minute and 13 MB. Checked against the world itself, but not walked on in the game yet.
+>
+> **Tested (December 23):** an island of 64 pieces of 64 × 64 grew around the player in 16 seconds, with stops of 0.04 seconds each and 0.10 at most. At that pace a minute of bridge is good for about 1024 × 1024 blocks (counted on from the island, not tested). A whole 2048 region would take over 4 minutes this way, so that needs the game's own background builder.
 
 ---
 
