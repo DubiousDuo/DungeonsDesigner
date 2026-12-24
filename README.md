@@ -46,7 +46,7 @@ The game's own files are never changed. **Uninstall mod** takes your work out of
 | Another mod stopped working | Both change the same mission. Use one at a time. |
 | I want the original game back | Close the game and press **Uninstall mod**. Your work is kept. |
 
-Everything else is in the [guide](Editor/web/guide.md), which is also in the app under **Guide**.
+Everything else is in the app, under **Guide**.
 
 **Never share `settings.json` or the `Game files` folder.** The first holds your key, the second the game's own files.
 

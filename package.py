@@ -2,7 +2,7 @@
 
     python package.py 0.9
 
-Only files git knows, and only those listed below, go in. Commit first, so the zip matches a commit.
+Only files git knows, and only those listed below, go in, and the guide. Commit first, so the zip matches a commit.
 """
 import hashlib
 import re
@@ -13,6 +13,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SHIPPED = ("Editor/", "Native/RewardFix/", "README.md", "LICENSE")          # everything else stays home
+GUIDE = "Editor/web/guide.md"                                                # not in the repository, but in the download
 GAME_TYPES = {".pak", ".uasset", ".uexp", ".ubulk", ".umap"}
 KEY_LIKE = re.compile(rb"(?<![0-9A-Fa-f])[0-9A-Fa-f]{64}(?![0-9A-Fa-f])")
 
@@ -33,7 +34,9 @@ def main():
     version = sys.argv[1]
     if changed := git("status", "--porcelain", "--", *SHIPPED).strip():
         sys.exit(f"Commit these first:\n{changed}")
-    names = [n for n in git("ls-files", "-z").split("\0") if n and n.startswith(SHIPPED)]
+    if not (HERE / GUIDE).is_file():
+        sys.exit(f"{GUIDE} is missing: the Guide button would have nothing to show.")
+    names = sorted({n for n in git("ls-files", "-z").split("\0") if n and n.startswith(SHIPPED)} | {GUIDE})
     for name in names:
         path = HERE / name
         if path.suffix.lower() in GAME_TYPES or path.name == "settings.json" or any(

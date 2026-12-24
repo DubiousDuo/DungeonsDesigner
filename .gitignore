@@ -48,6 +48,11 @@ level-texts.txt
 # captured game output: stays on this PC
 /Scripts/DebugCapture/gamelog.txt
 
+# the guide and the notes: kept on this PC. The download still gets the guide (package.py, build.bat)
+/Editor/web/guide.md
+/Docs/
+/Scripts/MissionProbe/results*.txt
+
 # working notes: kept on this PC
 /Multiplayer Test.md
 /PLAN.md
