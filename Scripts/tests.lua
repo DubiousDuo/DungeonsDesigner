@@ -93,13 +93,14 @@ local function rollHold(wanted)
     local _, missing = multiRoll()
     if missing then return missing end
     local before, waited = wanted, 0                      -- charges last seen, seconds since a roll
-    set_.MaxDodgeCharges = wanted
-    set_.DodgeCharges = wanted
+    change("roll", set_, "MaxDodgeCharges", wanted)
+    change("roll", set_, "DodgeCharges", wanted)
     local mine = {}
     rollHeld = mine
     LoopAsync(200, function()
         if rollHeld ~= mine then return true end           -- true ends the loop
         util.onGame(function()
+            if rollHeld ~= mine then return end
             local now = attributes("MovementAttributeSet")
             if not now then return end
             if now.MaxDodgeCharges < wanted then now.MaxDodgeCharges = wanted end

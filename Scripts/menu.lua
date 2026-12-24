@@ -133,6 +133,13 @@ local function run(action)
     util.say(status)
 end
 
+-- For work that goes on after its action: shows how it is going.
+function Menu.tell(text)
+    status = text
+    util.say(text)
+    render()
+end
+
 function Menu.select()
     if not open then return end
     local page = stack[#stack]

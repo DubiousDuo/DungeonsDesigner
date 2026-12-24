@@ -3,7 +3,9 @@
 local util = require("util")
 local menu = require("menu")
 local spawn = require("spawn")
+local speed = require("speed")
 local weapons = require("weapons")
+local potions = require("potions")
 local emeralds = require("emeralds")
 local tests = require("tests")
 local gild = require("gild")
@@ -12,7 +14,9 @@ require("numerals")                    -- IV and V on enchantments above the gam
 
 menu.setRoot({ title = "DevKit", items = {
     { label = "Spawn", page = spawn.page },
+    { label = "Speed", page = speed.page },
     { label = "Melee weapon", page = weapons.page },
+    { label = "Potions", page = potions.page },
     { label = "Emeralds", page = emeralds.page },
     { label = "Tests", page = tests.page },
     { label = "Giga tests", page = gigatest.page },

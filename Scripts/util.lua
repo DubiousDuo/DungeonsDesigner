@@ -19,12 +19,26 @@ end
 -- too slow to repeat many times a second, so it is kept for as long as it still has a character.
 local kept = nil
 
+-- Your own controller. In a game with guests the host has everybody's, and UEHelpers takes the first.
+local function own()
+    local first = nil
+    for _, one in pairs(FindAllOf("PlayerController") or {}) do
+        if one:IsValid() and one:IsLocalPlayerController() then
+            local ok, initial = pcall(function() return one:IsOwnedByInitialLocalPlayer() end)      -- not the second one on this PC
+            if ok and initial then return one end
+            first = first or one
+        end
+    end
+    return first
+end
+
 function util.controller()
     if kept and kept:IsValid() then
         local pawn = kept.Pawn
         if type(pawn) == "userdata" and pawn:IsValid() then return kept end    -- a discarded one gives junk
     end
-    kept = UEHelpers.GetPlayerController()
+    local ok, mine = pcall(own)
+    kept = ok and mine or UEHelpers.GetPlayerController()
     if not kept or not kept:IsValid() then return nil end
     return kept
 end
