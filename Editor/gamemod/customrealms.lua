@@ -160,6 +160,7 @@ end
 -- ---- starting a map ---------------------------------------------------------------------------------------------
 local armed = nil                       -- {before = what swap.txt held, beforeTrial = what trial.txt held (or false)}
 local TRIAL = folder .. "../DesignerMaps/trial.txt"
+local KEPT = folder .. "armed.txt"       -- what "armed" holds, in case the game closes before the map starts
 local last = { difficulty = 1, threat = 0 }   -- the choice of the last mission started from the map's own buttons
 
 local function write(path, text)
@@ -177,6 +178,7 @@ local function disarm(why)
         if armed.beforeTrial then write(TRIAL, armed.beforeTrial) else os.remove(TRIAL) end
     end
     armed = nil
+    os.remove(KEPT)
     say("swap.txt put back (" .. why .. ")")
 end
 
@@ -198,7 +200,12 @@ local function arm(map)
         armed.changedTrial = true
         write(TRIAL, table.concat(map.settings, "\n") .. "\n")
         say("settings for this map: " .. table.concat(map.settings, "; "))
+    elseif armed.changedTrial then      -- those of a map pressed before this one
+        if armed.beforeTrial then write(TRIAL, armed.beforeTrial) else os.remove(TRIAL) end
+        armed.changedTrial = nil
     end
+    write(KEPT, string.format("return { swap = %q, before = %q, beforeTrial = %q, changedTrial = %q }\n",
+        readFile(SWAP) or "", armed.before, armed.beforeTrial, armed.changedTrial or false))
     return true
 end
 
@@ -1585,7 +1592,7 @@ end, true)
 hook("/Script/Dungeons.MissionSelectorComponent:ClientLevelStarting", function() disarm("a level is starting") end)
 
 -- What the game itself passes when a mission is started from the map: kept, and used for our starts.
-hook("/Script/Dungeons.MissionSelectorComponent:TryStartMissionSelection", function(_, selection)
+hook("/Script/Dungeons.MissionSelectorComponent:TryStartMissionSelection", function(_, _, selection)      -- the first one is the player
     if armed then return end                            -- that is our own start
     local chosen = selection:get()
     local difficulty, threat = tonumber(chosen.difficulty), tonumber(chosen.threatLevel)
@@ -1594,5 +1601,17 @@ hook("/Script/Dungeons.MissionSelectorComponent:TryStartMissionSelection", funct
     if difficulty and difficulty >= 1 then last.difficulty = difficulty end
     if threat and threat >= 0 then last.threat = threat end
 end)
+
+-- The game closed after a map was pressed and before it started: put the files back, unless they were changed since.
+do
+    local left = loadfile(KEPT)
+    local ok, was = pcall(left or function() end)
+    if ok and type(was) == "table" and was.swap == readFile(SWAP) then
+        armed = was
+        disarm("the game had closed before the map started")
+    elseif left then
+        os.remove(KEPT)
+    end
+end
 
 say("ready")
