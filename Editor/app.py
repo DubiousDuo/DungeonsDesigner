@@ -3,6 +3,7 @@
 The window is drawn by Windows' Edge engine (pywebview). Where that cannot be done it opens in the browser.
 """
 import ctypes
+import multiprocessing
 import sys
 import threading
 import time
@@ -105,4 +106,5 @@ def main():
 
 
 if __name__ == "__main__":
+    multiprocessing.freeze_support()                             # bigworld.py starts more of this program
     main()

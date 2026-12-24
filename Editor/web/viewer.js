@@ -654,7 +654,9 @@ const blockPicture = path => readOnce(blockPictures, path, async () => {
   return c;
 });
 async function loadTextures(palette, stock = tile?.stock || []) {
-  const every = [...palette, ...stockKinds(stock)];
+  // in a whole world the kinds learnt since it was opened come last: the others keep their places, and their chunks stay as they are
+  const first = tile?.world && palette === tile.palette ? tile.world.info.palette.length : palette.length;
+  const every = [...palette.slice(0, first), ...stockKinds(stock), ...palette.slice(first)];
   const layers = [];                       // canvases, 16x16
   const byKey = new Map();
   const flat = colour => {
@@ -835,7 +837,7 @@ function stairCornerAt(x, y, z, value) {
   const [sx, , sz] = tile.size;
   return stairTurn(value, (dx, dz) => {
     if (x + dx < 0 || z + dz < 0 || x + dx >= sx || z + dz >= sz) return null;
-    const i = (y * sz + z + dz) * sx + x + dx, data = (tile.data[i >> 1] >> (i & 1 ? 0 : 4)) & 15;
+    const i = (y * sz + z + dz) * sx + x + dx, data = (tile.data[Math.floor(i / 2)] >> (i & 1 ? 0 : 4)) & 15;
     return tile.ids[i] && tile.lookup.get(tile.ids[i] * 16 + data)?.shape === 'stairs' ? data : null;
   });
 }
@@ -1213,13 +1215,13 @@ function filler([sx, sy, sz], ids, data, lookup) {
       out.quad(points, x, y, z, p.layers[face.slot], lit ? 2 + face.shade : face.shade);
     }
   };
-  const fill = (solid, liquid, x0, z0) => {
+  const fill = (solid, liquid, x0, z0, wide = CHUNK, skip = null) => {        // skip: 1 for blocks known to be out of sight
   for (let y = 0; y < sy; y++) {
-    for (let z = z0; z < Math.min(sz, z0 + CHUNK); z++) {
-      for (let x = x0; x < Math.min(sx, x0 + CHUNK); x++) {
+    for (let z = z0; z < Math.min(sz, z0 + wide); z++) {
+      for (let x = x0; x < Math.min(sx, x0 + wide); x++) {
         const i = (y * sz + z) * sx + x;
         const b = ids[i];
-        if (!b) continue;
+        if (!b || skip?.[i]) continue;
         const value = dataAt(i), p = lookup.get(b * 16 + value);
         if (!p) { unknownBlocks.add(b * 16 + value); continue; }        // learnt after, and drawn again
         if (p.shape === 'none') continue;
@@ -1934,7 +1936,7 @@ function basis() {
 }
 function matrix() {
   const { eye, back, right, up } = basis();
-  const f = 1 / Math.tan(FOV / 2), aspect = canvas.width / canvas.height, near = NEAR, far = 3000;
+  const f = 1 / Math.tan(FOV / 2), aspect = canvas.width / canvas.height, near = NEAR, far = tile?.world ? 9000 : 3000;
   const view = [right, up, back].map(axis => [...axis, -dot(axis, eye)]);
   const rows = [
     view[0].map(v => v * f / aspect),
@@ -2003,15 +2005,17 @@ function draw(now = performance.now()) {
   const scale = devicePixelRatio * $('resolution').value;
   const width = canvas.clientWidth * scale | 0, height = canvas.clientHeight * scale | 0;
   if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; dirty = true; }
+  tile?.world?.keepUp();                                    // world.js: chunks round the view
   if (!dirty || !tile || !frameDue(now)) return;
   dirty = false;
   const m = matrix(), cut = +$('cut').value;
-  const sky = setLighting(cut), lit = $('lit').checked;
+  const lit = $('lit').checked, light = setLighting(cut), sky = tile.world ? SKY : light;
   if (lit) post.begin(width, height);
   else gl.viewport(0, 0, width, height);
   gl.clearColor(...sky, 1);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   gl.enable(gl.DEPTH_TEST);
+  tile.world?.drawFar(m, cut);
   gl.useProgram(blockShader);
   gl.uniformMatrix4fv(gl.getUniformLocation(blockShader, 'matrix'), false, m);
   gl.uniform1f(gl.getUniformLocation(blockShader, 'cut'), cut);
@@ -2031,6 +2035,10 @@ function draw(now = performance.now()) {
   const drawBlocks = blend => {
     gl.uniform3f(slideAt, 0, 0, 0);
     drawList(meshes, blend);
+    if (tile.world) {
+      tile.world.draw(blend, slideAt);
+      gl.uniform3f(slideAt, 0, 0, 0);
+    }
     if (around) {
       gl.uniform3fv(slideAt, around.at);
       drawList(around.blocks, blend);
@@ -2961,22 +2969,41 @@ function mcPick() {
   mcPack();
   mcParts();
 }
+// A world as the lists show it. Copies of one share its name, so those are told apart by their folders.
+const mcLabel = world => {
+  const folder = world.folder.split(/[\\/]/).pop(), same = mcWorlds.filter(other => other.name === world.name && other.owner === world.owner);
+  return `${same.length > 1 && folder !== world.name ? `${world.name}, folder "${folder}"` : world.name} (${world.version}${world.owner === 'Minecraft' ? '' : `, ${world.owner}`})`
+    + (world.problem ? `: ${world.problem}` : '');
+};
+let mcListed = null;                              // the worlds this window's list was made from
 function mcList(chosen) {
+  mcListed = mcWorlds;
   mcOptions('mcWorld', [['', 'Choose…'], ['file', 'Building file (.schem, .schematic, .litematic, .nbt)'], ['folder', 'World in another folder…'],
-    ...mcWorlds.map((world, i) => [i, `${world.name} (${world.version}${world.owner === 'Minecraft' ? '' : `, ${world.owner}`})`
-      + (world.problem ? `: ${world.problem}` : ''), world.problem])]);
+    ...mcWorlds.map((world, i) => [i, mcLabel(world), world.problem])]);
   $('mcWorld').value = chosen;
+}
+// The worlds on this PC, looked for once. world.js shows them too.
+async function findWorlds() {
+  if (mcWorlds.length) return;
+  const found = await getJson('/api/minecraft');
+  mcWorlds = found.worlds;
+  mcKitPack = found.kitPack;
+  mcOptions('mcPack', found.packs.map((pack, i) => [pack, pack + (i ? '' : ' (closest to Minecraft)')]));
+}
+// Puts the world in a folder first in the list. Gives what is wrong with it, if anything.
+async function findWorld(folder) {
+  const { worlds } = await getJson(`/api/minecraft?folder=${encodeURIComponent(folder)}`);
+  if (!worlds.length) return 'That isn\'t a Minecraft world. Choose the folder with level.dat in it.';
+  if (worlds[0].problem) return say(worlds[0].problem);
+  mcWorlds = [worlds[0], ...mcWorlds.filter(world => world.folder !== worlds[0].folder)];
 }
 $('fromMinecraft').onclick = async () => {
   held.clear();
   $('mcBox').showModal();
-  if (mcWorlds.length) return;                    // what was chosen before is still there
+  if (mcWorlds.length && mcListed === mcWorlds) return;     // what was chosen before is still there
   mcNote('Looking for worlds…');
   try {
-    const found = await getJson('/api/minecraft');
-    mcWorlds = found.worlds;
-    mcKitPack = found.kitPack;
-    mcOptions('mcPack', found.packs.map((pack, i) => [pack, pack + (i ? '' : ' (closest to Minecraft)')]));
+    await findWorlds();
     mcList('');
     mcPick();
     if (!mcWorlds.length) mcNote('No worlds found. Choose a building file or another folder.');
@@ -2994,10 +3021,8 @@ $('mcFile').onchange = () => {
 };
 $('mcFolder').onchange = async () => {
   try {
-    const { worlds } = await getJson(`/api/minecraft?folder=${encodeURIComponent($('mcFolder').value)}`);
-    if (!worlds.length) return mcNote('That isn\'t a Minecraft world. Choose the folder with level.dat in it.', true);
-    if (worlds[0].problem) return mcNote(say(worlds[0].problem), true);
-    mcWorlds = [worlds[0], ...mcWorlds.filter(world => world.folder !== worlds[0].folder)];
+    const problem = await findWorld($('mcFolder').value);
+    if (problem) return mcNote(problem, true);
     mcList('0');
     mcPick();
   } catch (error) { mcNote(error.message, true); }
@@ -3071,7 +3096,7 @@ function ray(px, py) {                  // the line of sight through a point of 
 // The boxes of the block at (x, y, z) that a line of sight can catch on, inside its own space.
 function aimBoxes(x, y, z) {
   const [sx, , sz] = tile.size;
-  const valueAt = i => (tile.data[i >> 1] >> (i & 1 ? 0 : 4)) & 15;
+  const valueAt = i => (tile.data[Math.floor(i / 2)] >> (i & 1 ? 0 : 4)) & 15;
   const infoAt = i => tile.ids[i] ? tile.lookup.get(tile.ids[i] * 16 + valueAt(i)) : null;
   const i = (y * sz + z) * sx + x, p = infoAt(i);
   if (!p || p.shape === 'none') return [];
@@ -3133,14 +3158,14 @@ function describe(hit) {
   const box = $('info');
   if (!hit) { box.style.display = 'none'; return; }
   const { x, y, z, i } = hit;
-  const value = (tile.data[i >> 1] >> (i & 1 ? 0 : 4)) & 15;
+  const value = (tile.data[Math.floor(i / 2)] >> (i & 1 ? 0 : 4)) & 15, at = tile.world ? tile.world.where([x, y, z]) : [x, y, z];
   const p = tile.lookup.get(tile.ids[i] * 16 + value);
   const inside = tile.regions.filter(r => [x, y, z].every((v, k) =>
     (k === 1 || v >= r.pos[k]) && (k === 1 || v < r.pos[k] + r.size[k])));
   box.textContent = [
     `${p.label ? `${p.label} (${p.name})` : p.name || 'unknown block'}${p.textured ? '' : ' (no texture, flat colour)'}`,
     `number ${p.id}, variant ${p.data}`,
-    `position x ${x}, height ${y}, z ${z}`,
+    `position x ${at[0]}, height ${at[1]}, z ${at[2]}`,
     inside.length ? `over region: ${inside.map(r => r.name || r.tags || r.type).join(', ')}` : '',
     tile.owner.has(i) ? `from prefab: ${tile.owner.get(i)}` : '',
   ].filter(Boolean).join('\n');
@@ -3440,7 +3465,7 @@ canvas.addEventListener('wheel', e => {
     status(`Fly speed: ${Math.round(flySpeed)} blocks a second`);
     return;
   }
-  camera.distance = Math.min(900, Math.max(6, camera.distance * Math.exp(e.deltaY * 0.001)));
+  camera.distance = Math.min(tile?.world ? 3000 : 900, Math.max(6, camera.distance * Math.exp(e.deltaY * 0.001)));
   dirty = true;
 }, { passive: false });
 
@@ -3585,6 +3610,7 @@ async function open(group, id) {
     await loadTextures(next.palette, next.stock);
     if (building) leaveBuild();
     $('wholeMap').value = around?.mission || '';
+    closeWorld();
     tile = next;
     letGo();
     picked = ghost = carrying = null;

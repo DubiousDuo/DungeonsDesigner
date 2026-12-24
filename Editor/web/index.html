@@ -99,6 +99,11 @@
   .pair { display: flex; justify-content: center; gap: 6px; margin: 4px 0; }
   #modSection { margin: 6px 0; border: 1px solid #383b49; border-radius: 4px; padding: 4px 6px 2px; }
   #modSection h4 { margin: 0 0 2px; font-size: 12px; font-weight: 600; color: #9a9eac; }
+  #worldTool { margin: 6px 0; border: 1px solid #5a7bc4; border-radius: 4px; padding: 6px; }
+  #worldTool[hidden] { display: none; }
+  #worldTool h4 { margin: 0 0 2px; font-size: 12px; font-weight: 600; }
+  #worldTool input[type=number] { width: 58px; background: #262935; color: inherit; border: 1px solid #383b49; border-radius: 4px; }
+  body.world :is(#editMode, #resetPlace, #modSection, #openDoors, #editPanel), body.world label:has(#lit, #night, [data-for=lit], [data-for=night]) { display: none; }
   #listToggle { position: absolute; left: 8px; top: 8px; z-index: 5; padding: 3px 8px; background: #15161cdd; color: inherit;
                 border: 1px solid #2c2e39; border-radius: 6px; cursor: pointer; font: inherit; }
   body.nolist { grid-template-columns: 1fr; }
@@ -158,6 +163,7 @@
   <button id="newMap" style="width:100%;margin-bottom:6px;background:#262935;color:inherit;border:1px solid #383b49;border-radius:4px;padding:5px;cursor:pointer;font:inherit;text-align:center">New map…</button>
   <button id="importMap" style="width:100%;margin-bottom:6px;background:#262935;color:inherit;border:1px solid #383b49;border-radius:4px;padding:5px;cursor:pointer;font:inherit;text-align:center">Import a map…</button>
   <button id="fromMinecraft" style="width:100%;margin-bottom:6px;background:#262935;color:inherit;border:1px solid #383b49;border-radius:4px;padding:5px;cursor:pointer;font:inherit;text-align:center">From Minecraft…</button>
+  <button id="wholeWorld" title="Opens a whole Minecraft world to build in" style="width:100%;margin-bottom:6px;background:#262935;color:inherit;border:1px solid #383b49;border-radius:4px;padding:5px;cursor:pointer;font:inherit;text-align:center">Whole Minecraft world…</button>
   <select id="wholeMap" style="width:100%;margin-bottom:6px;background:#262935;color:inherit;border:1px solid #383b49;border-radius:4px;padding:4px"><option value="">Whole map of a mission…</option></select>
   <input id="search" placeholder="Search maps, e.g. lobby" autocomplete="off">
   <div id="list"></div>
@@ -190,6 +196,18 @@
   <div id="importList" style="margin-top:8px"></div>
   <p id="importOther" hidden style="margin:8px 0 0"><label><input id="importNoId" type="checkbox"> Compatibility mode (if a map sends you back to camp)</label></p>
   <p style="margin:12px 0 0;text-align:right"><button type="button" id="importGo">Import</button> <button type="button" id="importClose">Close</button></p>
+</dialog>
+<dialog id="worldBox" style="width:360px;background:#15161c;color:inherit;border:1px solid #383b49;border-radius:8px;padding:14px 18px">
+  <h3 style="margin:0 0 8px;font-size:15px">Whole Minecraft world</h3>
+  <p style="margin:0 0 8px">Build anywhere in it. Your changes are kept here, and the world itself is never changed.</p>
+  <label style="display:block;margin-bottom:6px">World <select id="worldPick" style="width:100%;box-sizing:border-box;background:#262935;color:inherit;border:1px solid #383b49;border-radius:4px;padding:3px"></select></label>
+  <p id="worldFolderRow" hidden style="margin:0 0 6px"><input id="worldFolder" placeholder="Paste the world's folder here, then press Enter" autocomplete="off" style="width:100%;box-sizing:border-box"></p>
+  <label style="display:block;margin-bottom:6px">Size <select id="worldAcross" style="width:100%;box-sizing:border-box;background:#262935;color:inherit;border:1px solid #383b49;border-radius:4px;padding:3px">
+    <option value="512">512 × 512 blocks</option><option value="1024">1024 × 1024 blocks</option><option value="2048">2048 × 2048 blocks</option><option value="4096">4096 × 4096 blocks</option></select></label>
+  <p style="margin:0 0 6px">Middle: X <input id="worldMidX" type="number" step="256" value="0" style="width:80px"> Z <input id="worldMidZ" type="number" step="256" value="0" style="width:80px"></p>
+  <p style="margin:0;color:#9a9eac">Save and quit to the title screen in Minecraft first.</p>
+  <p id="worldNote" style="margin:8px 0 0"></p>
+  <p style="margin:10px 0 0;text-align:right"><button id="worldOpen">Open</button> <button id="worldClose">Close</button></p>
 </dialog>
 <dialog id="mcBox" style="width:400px;max-height:92vh;overflow-y:auto;background:#15161c;color:inherit;border:1px solid #383b49;border-radius:8px;padding:14px 18px">
   <h3 style="margin:0 0 8px;font-size:15px">From Minecraft (Java Edition)</h3>
@@ -316,6 +334,12 @@
       <button id="unbuild" class="wide" title="Takes your mod out of the game and keeps your work here. Close the game first.">Uninstall mod</button>
       <div id="buildNote"></div>
     </div>
+    <div id="worldTool" hidden>
+      <h4 id="worldName"></h4>
+      <div id="worldChanged"></div>
+      <label title="Farther away you see the land without its small parts">Blocks around you <b id="worldDetailValue"></b><input type="range" id="worldDetail" step="1"></label>
+      <div>X <input type="number" id="worldX" step="1"> Z <input type="number" id="worldZ" step="1"> <button id="worldGo">Go</button></div>
+    </div>
     <div id="regionTool" hidden>
       <button id="openLook" class="wide" title="This map's name, story, objectives and loading picture in the game">Name, story and picture…</button>
       <button id="makeRegion" class="wide" title="Adds a region where you are looking (V)">Make Region</button>
@@ -408,5 +432,6 @@
 <script src="regions.js"></script>
 <script src="look.js"></script>
 <script src="wholemap.js"></script>
+<script src="world.js"></script>
 </body>
 </html>

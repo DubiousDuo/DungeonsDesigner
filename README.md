@@ -32,6 +32,7 @@ The game's own files are never changed. **Uninstall mod** takes your work out of
 - Move, turn, copy and add shops, objects and pieces from other maps
 - Make new maps with fights, ambushes, gates, levers, beacons, keys and checkpoints
 - Turn Minecraft: Java Edition builds into maps
+- Open a whole Minecraft world and build anywhere in it
 - Import maps made with other tools
 - Show your maps as a realm of their own on the mission map (needs UE4SS)
 

@@ -42,6 +42,7 @@ def load_json(path):
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))     # works with python -I too
+import bigworld  # noqa: E402
 import chests  # noqa: E402
 import edits  # noqa: E402
 import firstrun  # noqa: E402
@@ -136,6 +137,7 @@ class Game:
                 self.groups[path.parent.relative_to(root).as_posix()] = path
         self.group_pack = self.find_group_packs()
         self.maps_dir = self.project.path.parent / "Maps"
+        self.worlds = bigworld.Worlds(self)     # whole Minecraft worlds, opened chunk by chunk
         self.mine = {}          # maps made from nothing: group -> the name it was given
         for home in sorted(self.maps_dir.glob("my_*")) if self.maps_dir.is_dir() else []:
             try:
@@ -1530,6 +1532,10 @@ class Handler(BaseHTTPRequestHandler):
                                                     body.get("replace", False)))
                 if what == "remove":
                     return self.send(myprefabs.remove(folder, body["name"]))
+            if self.path == "/api/world/open":
+                return self.send(self.game.worlds.open(body["folder"], body["across"], body["middle"]))
+            if self.path == "/api/world/blocks":       # changed blocks of a whole world
+                return self.send(self.game.worlds.open_[body["key"]].change(body["blocks"]))
             if self.path == "/api/turnblocks":       # block data after a quarter turn, for a turned paste
                 return self.send({"data": [edits.turn_value(self.game.names.get(number) or "", value)
                                            for number, value in body["pairs"]]})
@@ -1676,7 +1682,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(guide.page(HERE / "web" / "guide.md").encode(), "text/html; charset=utf-8")
             if url.path in ("/", "/index.html"):
                 return self.send((HERE / "web" / "index.html").read_bytes(), "text/html; charset=utf-8")
-            if url.path in ("/viewer.js", "/blocks.js", "/select.js", "/missions.js", "/wholemap.js", "/ingame.js", "/regions.js", "/grade.js", "/post.js", "/dxt1.js", "/look.js"):
+            if url.path in ("/viewer.js", "/blocks.js", "/select.js", "/missions.js", "/wholemap.js", "/world.js", "/ingame.js", "/regions.js", "/grade.js", "/post.js", "/dxt1.js", "/look.js"):
                 return self.send((HERE / "web" / url.path[1:]).read_bytes(), "text/javascript; charset=utf-8")
             if url.path == "/api/missions":
                 return self.send({"missions": [each for name in missions.names(self.game)
@@ -1686,6 +1692,14 @@ class Handler(BaseHTTPRequestHandler):
                     world = mcread.world_info(Path(query["folder"].strip().strip('"')))
                     return self.send({"worlds": [world] if world else []})
                 return self.send({"worlds": mcread.worlds(), "packs": self.game.minecraft_packs(), "kitPack": mymaps.PACK})
+            if url.path == "/api/world/progress":
+                return self.send(self.game.worlds.progress(query["key"]))
+            if url.path == "/api/world/start":
+                return self.send(self.game.worlds.start(query["key"]))
+            if url.path == "/api/world/area":
+                return self.send(self.game.worlds.open_[query["key"]].area(int(query["x"]), int(query["z"])), "application/octet-stream")
+            if url.path == "/api/world/top":
+                return self.send(self.game.worlds.open_[query["key"]].top(), "application/octet-stream")
             if url.path == "/api/imports":
                 return self.send(self.game.import_list())
             if url.path == "/api/layout":

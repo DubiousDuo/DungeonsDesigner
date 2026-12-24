@@ -36,6 +36,8 @@ level-texts.txt
 
 # the Designer's own project data (your edits and their backups): personal, never published
 /Projects/
+# what it prepares from whole Minecraft worlds: made again when needed
+/World cache/
 # a screenshot of a private conversation (permission from another modder): not published without their say
 /Other Information/Permissions/
 # a list of names taken from the game's object dump: game-derived

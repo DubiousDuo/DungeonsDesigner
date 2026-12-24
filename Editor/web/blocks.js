@@ -19,7 +19,7 @@ let tapped = { code: '', at: 0 }, toastTimer = 0;
 const prefs = { speed: 2, reach: 8, fov: 70, sens: 4, flyDrift: true, walkDrift: true, bob: true, kick: true, full: true };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem('build')) || {}); } catch { /* start fresh */ }
 
-const nibbleAt = (data, i) => (data[i >> 1] >> (i & 1 ? 0 : 4)) & 15;
+const nibbleAt = (data, i) => (data[Math.floor(i / 2)] >> (i & 1 ? 0 : 4)) & 15;
 const indexOf = ([x, y, z]) => (y * tile.size[2] + z) * tile.size[0] + x;
 const inBox = cell => cell.every((v, k) => v >= 0 && v < tile.size[k]);
 const inside = cell => inBox(cell) || !!around?.holds(cell);             // a whole map is more than its open tile
@@ -63,7 +63,7 @@ function enterBuild(asGame = false) {
   $('cut').value = $('cut').max;
   $('cut').oninput();
   // stand where the middle of the view was looking; with nothing there, hang in the air where the eye is
-  const hit = pick(canvas.clientWidth / 2, canvas.clientHeight / 2), { eye } = basis();
+  const hit = pick(canvas.clientWidth / 2, canvas.clientHeight / 2) || tile.world?.ground(), { eye } = basis();
   building = true;
   gameView = asGame;
   owed = 0;
@@ -263,6 +263,7 @@ const nameAt = cell => infoAt(cell)?.name || '';
 
 // One step of a twentieth of a second, with Minecraft's own numbers for speed, drag, jumping and falling.
 function tick() {
+  if (tile.world?.waits(player.pos)) return void player.vel.fill(0);       // until the ground there is loaded
   const k = name => held.has(binds[name]);
   const jump = k('jump'), sneak = k('sneak');
   if (!k('forward')) player.sprinting = false;
@@ -385,7 +386,7 @@ function buildStep(seconds) {
   const info = hotbar[slot];
   $('hudInfo').textContent = gameView
     ? `In-game view · walk as usual · left click breaks, right click places · wheel: zoom · E: blocks · B: leave · ${info ? niceName(info) : 'empty hand'}`
-    : `${player.flying ? 'Flying' : 'Walking'} · speed ${SPEEDS[prefs.speed]}× · ${info ? niceName(info) : 'empty hand'}`;
+    : `${tile.world ? `${tile.world.where(player.pos).join(', ')} · ` : ''}${player.flying ? 'Flying' : 'Walking'} · speed ${SPEEDS[prefs.speed]}× · ${info ? niceName(info) : 'empty hand'}`;
 }
 
 // ---- the blocks there are, and the ones in hand ----------------------------
@@ -805,6 +806,7 @@ function changesFor(list) {
 }
 
 async function editCells(list) {
+  if (tile.world) list = tile.world.reachable(list);
   // in a whole map each block goes to the tile it lands in, counted that tile's way round
   const shares = around ? await around.share(list) : [{ to: null, list }];
   const made = shares.map(({ to, list }) => ({ to, changes: inTile(to, () => changesFor(list)) }));
@@ -815,6 +817,7 @@ async function editCells(list) {
   const cells = made.flatMap(({ to, changes }) => inTile(to, () => {
     const out = [], [sx, , sz] = tile.size;
     for (const [i, [id, data]] of changes) {
+      if (tile.world && !tile.world.has(i % sx, Math.floor(i / sx) % sz)) continue;      // water that ran out of what is loaded
       const before = [tile.baseIds[i], nibbleAt(tile.baseData, i)];
       if (before[0] === id && before[1] === data) continue;
       const key = `${i % sx},${Math.floor(i / (sx * sz))},${Math.floor(i / sx) % sz}`;
@@ -1055,6 +1058,7 @@ function flow(changes) {
 
 // Make a block change, or take it back. Only the squares of the map it touches are drawn again.
 async function applyCells({ cells }, back) {
+  if (tile.world) return tile.world.apply(cells, back);
   const stale = new Set(), farStale = new Set(), touched = new Set();
   const write = (ids, data, i, id, value) => {
     const half = i >> 1;
@@ -1226,5 +1230,6 @@ for (const box of $('pause').querySelectorAll('[data-pref]')) {
 }
 $('blocksReset').onclick = () => {
   $('blocksReset').blur();
+  if (tile.world) return tile.world.reset();
   if (!loading && Object.keys(tile.edited).length) commit({ moved: tile.moved, copies: tile.copies, edited: {} });
 };

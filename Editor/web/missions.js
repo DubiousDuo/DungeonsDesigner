@@ -206,7 +206,7 @@ async function showChest(ask, key, wanted) {
 
 // Called whenever something is picked: fetch what can be set there.
 async function showHere() {
-  if (!tile) return $('here').replaceChildren();
+  if (!tile || tile.world) return $('here').replaceChildren();
   const ask = { group: tile.group, id: tile.id, region: pickedRegion(), mission: around?.mission };
   const wanted = JSON.stringify([ask, picked]);
   if (wanted === hereFor) return;
