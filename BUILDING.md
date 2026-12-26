@@ -48,13 +48,13 @@ not match. The shipped DLL's SHA-256 is in [Native/RewardFix/README.md](Native/R
 
 The released `DungeonsDesigner.exe` has SHA-256:
 
-`223EC7244EA6F1AA732D33A7BB61B33DEF99CB1CB6A2E2E89AA4CA6C113965AF`
+`2AC53E09572838AB71E8437B6F2B773B156278FFFF6D933964768190E2F691FE`
 
 A build of your own will **not** have the same SHA-256: PyInstaller stores times in the file, and Git may change line
 endings on checkout. To compare what is inside, unpack both with `pyi-archive_viewer` (it comes with PyInstaller).
 
-Checked on 2026-12-20: a build from a fresh clone of commit `877a816` held the same list of parts as the released
-file. The only differences were line endings and build times.
+Checked on 2026-12-25: a build from a clean copy of this source held the same parts as the released file, with the same
+contents apart from build times. One part is only in the released file: `web\guide.md`, the text behind the **Guide** button.
 
 ## Why a scanner may flag it
 

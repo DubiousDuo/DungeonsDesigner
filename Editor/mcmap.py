@@ -27,13 +27,14 @@ DOOR_WIDE = 7                           # the game's most common width
 TREE = re.compile(r"leaves|^log|^stripped_")
 OPENS = re.compile(r"(_door|fence_gate)$")
 ANY = bytes([0]) + bytes([1]) * 255     # 1 for everything but 0
+OURS = "designer"                       # the name of a block that was placed in the Designer: what goes with it is (number, data)
 BARRIER, HEAD = 15, 14                  # data that air never has: marks an invisible wall, and where the old kit starts
 UP = bytes(v << 4 & 255 for v in range(256))
 
 
 def _facts(state, blocks):
     """What a block becomes: number, data, 1 if it is in the way, 1 if it is ground (a tree isn't), how it was found."""
-    number, data, how = blocks.turn(state)
+    number, data, how = (*state[1], "same") if state[0] == OURS else blocks.turn(state)
     if state[0] in ("barrier", 166):
         return 0, BARRIER, 0, 0, "same"
     if blocks.kit and state[0] in ("player_head", "player_wall_head"):

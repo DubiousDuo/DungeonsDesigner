@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Dungeons Designer 0.1</title>
+<title>Dungeons Designer</title>
 <style>
   * { box-sizing: border-box; }
   body { margin: 0; height: 100vh; display: grid; grid-template-columns: 250px 1fr; grid-template-rows: 1fr 26px;
@@ -66,7 +66,14 @@
   #regionTool select { width: 100%; }
   #regionTool input { width: 38px; margin-left: 2px; background: #262935; color: inherit; border: 1px solid #383b49; border-radius: 4px; }
   #regionList { max-height: 190px; overflow-y: auto; }
-  #regionList button.on { border-color: #fff; }
+  #regionList button.on, #checkTool button.on, #markList button.on { border-color: #fff; }
+  #markList { max-height: 190px; overflow-y: auto; margin-top: 4px; }
+  #markForm p { margin: 4px 0; color: #9a9eac; }
+  #markForm .place { display: flex; gap: 6px; }
+  #markForm .place input { width: 46px; }
+  #checkNotes { max-height: 260px; overflow-y: auto; }
+  #checkNotes .bar { display: flex; height: 14px; border-radius: 3px; overflow: hidden; }
+  #checkNotes .bar span { min-width: 1px; }
   #tools #here input { width: 58px; background: #262935; color: inherit; border: 1px solid #383b49; border-radius: 4px; }
   #here input:disabled { opacity: 0.5; }
   #here .part, #here .fight { padding: 6px 0; }
@@ -295,6 +302,7 @@
     <h3>Block Groups</h3>
     <div id="myPrefabs"></div>
     <p id="noPrefabs">None yet. Select some blocks and press Ctrl+Shift+S.</p>
+    <label id="scatterRow">Scatter: blocks apart <input id="scatterApart" type="number" min="1" max="64" step="1" value="8"></label>
     <div id="invBar" class="bar"></div>
     <p>Click a block to put it in the chosen slot, or point at it and press 1 to 9. E closes.</p>
   </div>
@@ -339,12 +347,22 @@
       <div id="worldChanged"></div>
       <label title="Farther away you see the land without its small parts">Blocks around you <b id="worldDetailValue"></b><input type="range" id="worldDetail" step="1"></label>
       <div>X <input type="number" id="worldX" step="1"> Z <input type="number" id="worldZ" step="1"> <button id="worldGo">Go</button></div>
+      <details id="markTool" open><summary>Entrances and exits</summary>
+        <button id="addEntrance" title="Adds one where you are looking">Add entrance</button> <button id="addExit" title="Adds one where you are looking">Add exit</button>
+        <div id="markList"></div>
+        <div id="markForm"></div>
+      </details>
     </div>
     <div id="regionTool" hidden>
       <button id="openLook" class="wide" title="This map's name, story, objectives and loading picture in the game">Name, story and picture…</button>
       <button id="makeRegion" class="wide" title="Adds a region where you are looking (V)">Make Region</button>
       <div id="regionList"></div>
       <div id="regionForm"></div>
+      <details id="checkTool"><summary>Check this map</summary>
+        <div id="checkButtons" class="chips"></div>
+        <label title="How many blocks up players can jump: 0 in the game as it is, more with the Movement Mod">Jump height <input id="checkJump" type="number" min="0" max="8" step="1" value="0"></label>
+        <div id="checkNotes"></div>
+      </details>
     </div>
     <div id="editPanel" hidden>
       <div id="picked"></div>
@@ -430,8 +448,11 @@
 <script src="missions.js"></script>
 <script src="dxt1.js"></script>
 <script src="regions.js"></script>
+<script src="finders.js"></script>
+<script src="scatter.js"></script>
 <script src="look.js"></script>
 <script src="wholemap.js"></script>
 <script src="world.js"></script>
+<script src="marks.js"></script>
 </body>
 </html>

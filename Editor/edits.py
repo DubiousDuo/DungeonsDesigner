@@ -28,6 +28,17 @@ PLANES = ("height-plane", "walkable-plane", "region-plane", "region-y-plane")
 HEIGHTS = ("height-plane", "region-y-plane")
 
 
+def parse_json(text):
+    """The game's JSON allows comments and trailing commas."""
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        keep = r'("(?:\\.|[^"\\])*")|//[^\n]*|/\*.*?\*/'
+        text = re.sub(keep, lambda m: m.group(1) or "", text, flags=re.S)
+        text = re.sub(r'("(?:\\.|[^"\\])*")|,(?=\s*[}\]])', lambda m: m.group(1) or "", text)
+        return json.loads(text)
+
+
 # ---- what can be moved -----------------------------------------------------
 def movables(tile, areas):
     """Everything in the tile that can be moved, by key: "region:<number>" or "door:<number>".
@@ -609,9 +620,14 @@ class Project:
         self.path = Path(path)
         self.tiles = {}                         # "group/tile" -> {key: {"from": [...], "to": [...]}}
         self.missions = {}                      # level name -> {"default": choice, "parts": {key: choice}}
+        self.damaged = None                     # what a file that can't be read is kept as
         if self.path.is_file():
-            saved = json.loads(self.path.read_text(encoding="utf-8"))
-            self.tiles, self.missions = saved.get("tiles", {}), saved.get("missions", {})
+            try:
+                saved = json.loads(self.path.read_text(encoding="utf-8"))
+                self.tiles, self.missions = saved.get("tiles", {}), saved.get("missions", {})
+            except (ValueError, AttributeError):
+                self.damaged = f"{self.path.stem} damaged {time.strftime('%Y-%m-%d %H%M%S')}.json"
+                shutil.copyfile(self.path, self.path.with_name(self.damaged))
 
     def moves(self, group, tile_id, things):
         """The saved moves that still fit the tile: a game update may have changed it."""

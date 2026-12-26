@@ -19,11 +19,16 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import edits
+import marks
 import mcblocks
+import mcmap
 import mcread
+import ownmap
 
 WIDE, AREA, EDGE, DEEP = 16, 16, 1, 10              # a chunk; chunks across an area; chunks read around it; see gather()
-PACKS = "squidcoast", "mooncorecaverns"             # every block has to have a picture in both: these are the ones it is shown with
+PACKS = "squidcoast", "mooncorecaverns"             # every block has to have a picture in both: the game can show it with either
+LOOK = "world"                                      # what it is shown with here: a mix of the game's packs, see worldpictures.json
+NOT_OFFERED = re.compile(r"leaves:([4-7]|1\d)|custom_([6-9]|1\d):.*")       # the same leaves with a solid top, and slots without a picture
 AIR, STONE = 0, 1                                   # the first two codes, see Codes
 FLOOR, CEILING = -64, 320
 MOST = 4096                                         # blocks across
@@ -272,6 +277,31 @@ def changes_of(home):
     return out
 
 
+def put_in(boxes, changes):
+    """What mcread read, with the blocks changed here in it, so that a map made of part of a world has them too.
+    changes: see changes_of."""
+    boxes, at = list(boxes), {}
+    for n, box in enumerate(boxes):
+        at[box.x >> 4, box.y >> 4, box.z >> 4] = n
+    parts = collections.defaultdict(dict)
+    for (x, y, z), block in changes.items():
+        parts[x >> 4, y >> 4, z >> 4][(y & 15) << 8 | (z & 15) << 4 | x & 15] = block
+    for (x, y, z), blocks in parts.items():
+        n = at.get((x, y, z))
+        old = boxes[n] if n is not None else mcread.Box(x * 16, y * 16, z * 16, 16, 16, 16, bytes(4096), [("air", {})])
+        kinds = sorted(set(blocks.values()))
+        index = list(old.index)
+        for cell, block in blocks.items():
+            index[cell] = len(old.states) + kinds.index(block)
+        states = [*old.states, *((mcmap.OURS, block) for block in kinds)]
+        new = old._replace(index=mcread._flat(index, states), states=states)
+        if n is None:
+            boxes.append(new)
+        else:
+            boxes[n] = new
+    return boxes
+
+
 class World:
     """One world: a square of areas of it."""
 
@@ -282,6 +312,7 @@ class World:
         self.done, self.of, self.problem, self.ready = 0, 0, None, False
         self.about = {}                                                         # "x z" -> what its area was made from, its kinds...
         self.changes = {}                                                       # area -> {"x,y,z": [number, data]}
+        self.marks = []                                                         # entrances and exits, see marks.py
         self.lock = threading.Lock()
         self.load()
 
@@ -364,6 +395,7 @@ class World:
         for path in self.home.glob("blocks *.json"):
             ax, az = map(int, path.stem.split()[1:])
             self.changes[ax, az] = json.loads(path.read_text(encoding="utf-8"))
+        self.marks = marks.load(self.home / "marks.json")
 
     def change(self, blocks):
         """Keeps changed blocks: [x, y, z, number, data] each, or [x, y, z] for what the world has there itself."""
@@ -387,6 +419,17 @@ class World:
                 edits.swap_in(fresh, path)
         return {"saved": sum(map(len, self.changes.values()))}
 
+    def mark(self, wanted):
+        """Keeps the entrances and exits: all of them each time."""
+        try:
+            kept = marks.clean(wanted, FLOOR, CEILING)
+        except ValueError as problem:
+            return {"problem": str(problem)}
+        with self.lock:
+            marks.save(self.home / "marks.json", kept)
+            self.marks = kept
+        return {"saved": len(kept)}
+
     # ---- what the page asks for ----
     def start(self, describe, stock, names):
         """Everything but the blocks: how big it is, the kinds of block there are, what was changed."""
@@ -396,10 +439,11 @@ class World:
         wide = self.across * AREA * WIDE
         return {"name": self.folder.name, "size": [wide, CEILING - FLOOR, wide],
                 "corner": [self.first[0] * AREA * WIDE, FLOOR, self.first[1] * AREA * WIDE],
-                "palette": [describe(PACKS[0], number, data) for number, data in sorted(kinds) if number],
-                "stock": [one for one in stock if one["name"] in names], "pack": PACKS[0], "changed": changed,
+                "palette": [describe(LOOK, number, data) for number, data in sorted(kinds) if number],
+                "stock": [one for one in stock if one["name"] in names and not NOT_OFFERED.fullmatch(f"{one['name']}:{one['data']}")], "pack": LOOK, "changed": changed,
                 "chunks": sum(self.about[f"{ax} {az}"]["chunks"] for ax, az in self.areas()),
-                "edited": {place: block for here in self.changes.values() for place, block in here.items()}}
+                "edited": {place: block for here in self.changes.values() for place, block in here.items()},
+                "marks": self.marks, "missions": marks.MISSIONS}
 
     def area(self, ax, az):
         if (ax, az) not in self.areas():
@@ -452,12 +496,24 @@ class Worlds:
         threading.Thread(target=world.prepare, args=(self.pictured(),), daemon=True).start()
         return {"key": key}
 
+    def changes(self, folder):
+        """What was built in the world in this folder: see changes_of."""
+        return changes_of(self.homes / key_of(folder))
+
     def progress(self, key):
         world = self.open_[key]
         return {"done": world.done, "of": world.of, "ready": world.ready, "problem": world.problem}
 
     def start(self, key):
-        return self.open_[key].start(self.game.describe, self.game.block_catalogue("", ""), self.pictured())
+        info = self.open_[key].start(self.game.describe, self.game.blocks_of(LOOK), self.pictured())
+        if not info["marks"] and not self.reads_marks():
+            info["missions"] = None                                             # the page leaves the tool out
+        return info
+
+    def reads_marks(self):
+        """Whether the Open World mod is in the game: nothing else reads entrances and exits."""
+        folder = self.game.mods and ownmap.script_folder(self.game.mods)
+        return bool(folder) and (folder.parent / "OpenWorld").is_dir()
 
 
 def wait(world, every=0.2):

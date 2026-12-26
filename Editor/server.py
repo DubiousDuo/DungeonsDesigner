@@ -30,15 +30,7 @@ MOST_BUILDING = 256 << 20               # bytes of a schematic or structure file
 
 
 def load_json(path):
-    """The game's JSON allows comments and trailing commas."""
-    text = Path(path).read_text(encoding="utf-8-sig", errors="replace")
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError:
-        keep = r'("(?:\\.|[^"\\])*")|//[^\n]*|/\*.*?\*/'
-        text = re.sub(keep, lambda m: m.group(1) or "", text, flags=re.S)
-        text = re.sub(r'("(?:\\.|[^"\\])*")|,(?=\s*[}\]])', lambda m: m.group(1) or "", text)
-        return json.loads(text)
+    return edits.parse_json(Path(path).read_text(encoding="utf-8-sig", errors="replace"))
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))     # works with python -I too
@@ -47,6 +39,7 @@ import chests  # noqa: E402
 import edits  # noqa: E402
 import firstrun  # noqa: E402
 import layout  # noqa: E402
+import finders
 import fixes  # noqa: E402
 import guide
 import objects
@@ -292,6 +285,17 @@ class Game:
         return {"regions": myregions.load(home), "types": types, "looks": myregions.looks(),
                 "bursts": [{"key": key, "name": burst[0]} for key, burst in myregions.BURSTS.items()]}
 
+    def check(self, group, tile_id, what, jump):
+        """Rooms, narrow spots, ways out and so on of a map of the user's own, as it is now: see finders.check."""
+        if group not in self.mine:
+            return {"problem": "this only works on your own maps"}
+        original, things = self.original(group, tile_id)
+        moved, copies = self.project.moves(group, tile_id, things), self.project.copies(group, tile_id, things)
+        if edits.check(original, things, moved, copies):
+            moved, copies = {}, {}
+        tile = edits.set_blocks(edits.apply(original, things, moved, copies, 1), self.project.blocks(group, tile_id), self.names.get, 1)
+        return finders.check(tile, myregions.load(self.maps_dir / group), self.names.get, what, max(0, min(8, int(jump))))
+
     def look_models(self, assets):
         """The models of gates, levers and the like, to show them where they are placed: {blueprint: its parts, or
         None for one the game does not have}."""
@@ -364,9 +368,14 @@ class Game:
                                 **({"imported": label} if (label := self.imported(path)) else {})})
             except Exception as e:
                 self.problems.append(f"{group}: {e}")
-        return {"tiles": out, "problems": self.problems}
+        return {"tiles": out, "problems": self.problems, "damaged": self.project.damaged}
 
     def pack_table(self, pack):
+        if pack == bigworld.LOOK and pack not in self.pack_tables:      # one pack with some of its pictures out of others
+            mix = load_json(HERE / "worldpictures.json")
+            root, blocks, terrain, resources = self.pack_table(mix["base"])
+            resources = {**resources, **{key: "../" + path for key, path in mix["pictures"].items()}}
+            self.pack_tables[pack] = (root, {**blocks, **mix["blocks"]}, terrain, resources)
         if pack not in self.pack_tables:
             root = self.packs / pack
             if not (root / "blocks.json").is_file():
@@ -529,6 +538,8 @@ class Game:
                 root = self.pack_table(pack)[0].parent
                 info["outer"] = next((f"{stem}{end}.png" for end in ("_outer", "_opaque_outer")
                                       if (root / f"{stem}{end}.png").is_file()), None)
+            if pack == bigworld.LOOK:                  # the bush can be another pack's: the list says which sprays go with it
+                info["outer"] = self.texture(pack, "leaves_carried" + name[6:], species) or info["outer"]
         if info["shape"] == "liquid" and name and "water" in name:
             # the moving surface: a strip of square frames
             if (self.pack_table(pack)[0] / "images" / "water_still.png").is_file():
@@ -545,7 +556,9 @@ class Game:
 
     def block_catalogue(self, group, tile_id):
         """Every kind of block with pictures in this map's texture pack, each material of it once."""
-        pack = self.group_pack.get(group.lower(), FALLBACK_PACK)
+        return self.blocks_of(self.group_pack.get(group.lower(), FALLBACK_PACK))
+
+    def blocks_of(self, pack):
         if pack not in self.block_lists:
             out, known = [], self.pack_table(pack)[1]
             for number, name in sorted(self.names.items(), key=lambda pair: pair[1]):
@@ -1182,7 +1195,8 @@ class Game:
                 document.setdefault("play-intro", False)    # or the mission it is named for shows its opening film
             else:
                 document = ownmap.no_id(document, sky)
-            slug, number, title = importmap.level_slug(stem), one["numbers"][stem], importmap.title_of(stem)
+            slug, number, title = importmap.level_slug(stem), one["numbers"][stem], (
+                importmap.own_name(label, stem, self.imports_dir) or importmap.title_of(stem))
             out[ownmap.level_path(slug)] = json.dumps(document, separators=(",", ":")).encode()
             out[f"{ownmap.MANIFEST}{ownmap.level_name(slug)}.json"] = ownmap.manifest(slug, title, number, None, {"name": title})
             words.update(maplook.own_words({"name": title}, ownmap.level_name(slug), number))
@@ -1536,6 +1550,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(self.game.worlds.open(body["folder"], body["across"], body["middle"]))
             if self.path == "/api/world/blocks":       # changed blocks of a whole world
                 return self.send(self.game.worlds.open_[body["key"]].change(body["blocks"]))
+            if self.path == "/api/world/marks":        # its entrances and exits
+                return self.send(self.game.worlds.open_[body["key"]].mark(body["marks"]))
             if self.path == "/api/turnblocks":       # block data after a quarter turn, for a turned paste
                 return self.send({"data": [edits.turn_value(self.game.names.get(number) or "", value)
                                            for number, value in body["pairs"]]})
@@ -1552,6 +1568,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(self.game.build_in_place(body["own"]) if body.get("own") else self.game.build())
             if self.path == "/api/regions":          # the regions made for a map of the user's own
                 return self.send(self.game.regions(body["group"], body.get("regions")))
+            if self.path == "/api/check":            # rooms, narrow spots, dead ends and so on
+                return self.send(self.game.check(body["group"], body["id"], body["what"], body.get("jump", 0)))
             if self.path == "/api/lookmodels":       # what gates, levers and the like look like
                 return self.send(self.game.look_models(body["assets"]))
             if self.path == "/api/look":             # a map of the user's own: its words and loading picture
@@ -1594,12 +1612,19 @@ class Handler(BaseHTTPRequestHandler):
         near = at[:3] if at and at[3] == place and first[0] <= at[0] <= last[0] and first[1] <= at[2] <= last[1] else None
         try:
             boxes, missing, marks = mcread.read_world(Path(world["folder"]), first, last, place)
+            built = {}
+            if place == "overworld" and not kit:           # what was built in it with "Whole Minecraft world"
+                built = {at: block for at, block in self.game.worlds.changes(world["folder"]).items()
+                         if first[0] <= at[0] <= last[0] and first[1] <= at[2] <= last[1]}
+                boxes = bigworld.put_in(boxes, built)
             made = self.game.from_minecraft(body.get("name", ""), boxes, kit, body.get("pack"), world["name"], first=first,
                                             last=last, low=low, high=high, near=near, marks=marks if kit else ())
         except ValueError as error:
             return {"problem": str(error)}
         if missing:
             made["notes"].append(f"{missing} chunks were never generated in Minecraft, so they are empty.")
+        if built:
+            made["notes"].append(f"{len(built)} blocks you changed in the whole world are in it too.")
         return made
 
     def take_building(self, length):
@@ -1682,7 +1707,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(guide.page(HERE / "web" / "guide.md").encode(), "text/html; charset=utf-8")
             if url.path in ("/", "/index.html"):
                 return self.send((HERE / "web" / "index.html").read_bytes(), "text/html; charset=utf-8")
-            if url.path in ("/viewer.js", "/blocks.js", "/select.js", "/missions.js", "/wholemap.js", "/world.js", "/ingame.js", "/regions.js", "/grade.js", "/post.js", "/dxt1.js", "/look.js"):
+            if url.path in ("/viewer.js", "/blocks.js", "/select.js", "/missions.js", "/wholemap.js", "/world.js", "/marks.js", "/ingame.js", "/regions.js", "/grade.js", "/post.js", "/dxt1.js", "/look.js", "/finders.js", "/scatter.js"):
                 return self.send((HERE / "web" / url.path[1:]).read_bytes(), "text/javascript; charset=utf-8")
             if url.path == "/api/missions":
                 return self.send({"missions": [each for name in missions.names(self.game)

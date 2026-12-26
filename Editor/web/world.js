@@ -486,7 +486,8 @@ async function openWorld(folder, across, middle, tell) {
     tile = { world, id: info.name, group: '', name: info.name, size: info.size, pack: info.pack, palette: info.palette, stock: info.stock,
              lookup: new Map(info.palette.map(p => [p.id * 16 + p.data, p])), ids: world.ids, data: world.data, baseIds: world.ids, baseData: world.data,
              owner: new Map(), edited: {}, moved: {}, copies: {}, movable: {}, pieces: {}, prefabs: [], regions: [], doors: [], models: [],
-             animations: {}, particles: {}, problems: [], mobs: [], chests: [], travels: {} };
+             animations: {}, particles: {}, problems: [], mobs: [], chests: [], travels: {}, marks: info.marks };
+    chosenMark = -1; markGone = null;
     if (editing) $('editMode').click();
     if (meshed) for (const pair of meshed.chunks.values()) freeMeshes(pair.filter(Boolean));
     meshed = null; meshes = [];
@@ -504,6 +505,8 @@ async function openWorld(folder, across, middle, tell) {
     $('info').style.display = 'none';
     $('worldTool').hidden = false;
     $('worldName').textContent = info.name;
+    $('markTool').hidden = !info.missions;           // only the Open World mod reads them
+    drawMarks();
     showDetail(+localStorage.getItem('worldDetail') || DETAIL[2]);
     let last = null;
     try { last = JSON.parse(localStorage.getItem(`world:${key}`)); } catch { /* start in the middle */ }

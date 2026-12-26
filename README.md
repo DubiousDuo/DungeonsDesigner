@@ -13,7 +13,7 @@ For Windows and the Steam version of the game. Play offline.
 
 ## Start
 
-1. Download `DungeonsDesigner-0.1-windows.zip` from [Releases](https://github.com/DubiousDuo/DungeonsDesigner/releases) or
+1. Download `DungeonsDesigner-0.2-windows.zip` from [Releases](https://github.com/DubiousDuo/DungeonsDesigner/releases) or
    NexusMods and unzip it.
 2. Run `DungeonsDesigner.exe`. Windows may warn about an unknown publisher, because the file is not signed.
 3. Check the game folder, paste your key and press **Start**. Unpacking takes a while, but only once.
@@ -31,9 +31,10 @@ The game's own files are never changed. **Uninstall mod** takes your work out of
 
 - Move, turn, copy and add shops, objects and pieces from other maps
 - Make new maps with fights, ambushes, gates, levers, beacons, keys and checkpoints
+- Check a map for dead ends, ways out and hidden spots, and scatter blocks and mobs over an area
 - Turn Minecraft: Java Edition builds into maps
-- Open a whole Minecraft world and build anywhere in it
-- Import maps made with other tools
+- Open a whole Minecraft world, build anywhere in it, and turn the part you like into a map
+- Import maps other people made, to play or change them
 - Show your maps as a realm of their own on the mission map (needs UE4SS)
 
 ## Problem?

@@ -278,6 +278,7 @@ function madeOutlines() {
     undoStack = []; redoStack = []; lastSnap = null;
     $('regionTool').hidden = !ownMap();
     drawRegions();
+    if (typeof drawChecks === 'function') { forgetFound(); drawChecks(); }       // finders.js
     if (ownMap()) loadRegions();
   }
   showLooks();
@@ -777,6 +778,9 @@ function drawRegions() {
       region.mobs.push({ type: mobNames.includes('skeleton') ? 'skeleton' : mobNames[0], count: 2 });
       redraw();
     } }));
+  }
+  if (region.kind === 'mobs' && region.mobs.reduce((sum, mob) => sum + mob.count, 0) > 1) {
+    parts.push(el('button', 'Spread them out', { className: 'wide', title: 'A small region of its own for each mob, evenly over the area', onclick: () => spreadMobs(region) }));
   }
   parts.push(el('button', 'Move to my view', { className: 'wide', onclick: () => {
     region.pos = lookedSpot().map((v, k) => Math.min(v, tile.size[k] - region.size[k]));

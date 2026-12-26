@@ -1,0 +1,80 @@
+{
+ "base": "mooncorecaverns",
+ "blocks": {
+  "sandstone": {
+   "isotropic": {
+    "up": true,
+    "down": true
+   },
+   "textures": {
+    "up": "sandstone_top",
+    "down": "sandstone_bottom",
+    "side": "sandstone_side"
+   }
+  },
+  "nether_brick_fence": {
+   "blockshape": "fence",
+   "textures": "nether_brick"
+  }
+ },
+ "pictures": {
+  "block.bedrock": "abyssalmonument/images/blocks/bedrock.png",
+  "block.crafting.table.top": "squidcoast/images/blocks/crafting_table_top.png",
+  "block.dirt.podzol.top": "thestronghold/images/blocks/dirt_podzol_top.png",
+  "block.double.plant.sunflower.bottom": "cacticanyon/images/blocks/double_plant_sunflower_bottom.png",
+  "block.emerald.block": "bamboobluff/images/blocks/emerald_block.png",
+  "block.flower.allium": "cacticanyon/images/blocks/flower_allium.png",
+  "block.flower.dandelion": "deserttemple/images/blocks/flower_dandelion.png",
+  "block.flower.houstonia": "deserttemple/images/blocks/flower_houstonia.png",
+  "block.flower.oxeye.daisy": "deserttemple/images/blocks/flower_oxeye_daisy.png",
+  "block.flower.rose": "cacticanyon/images/blocks/flower_rose.png",
+  "block.flower.tulip.white": "cacticanyon/images/blocks/flower_tulip_white.png",
+  "block.gold.block": "abyssalmonument/images/blocks/gold_block.png",
+  "block.hardened.clay.stained.black": "cacticanyon/images/blocks/hardened_clay_stained_black.png",
+  "block.hardened.clay.stained.magenta": "mooncorecaverns/images/blocks/hardened_clay_stained_purple.png",
+  "block.leaves.big.oak": "mycelia/images/blocks/leaves_big_oak.png",
+  "block.leaves.birch": "creeperwoods/images/blocks/leaves_birch.png",
+  "block.leaves.jungle": "mycelia/images/blocks/leaves_jungle.png",
+  "block.leaves.oak": "mycelia/images/blocks/leaves_oak.png",
+  "block.log.oak": "abyssalmonument/images/blocks/log_oak.png",
+  "block.log.oak.top": "mycelia/images/blocks/log_oak_top.png",
+  "block.mushroom.brown": "squidcoast/images/blocks/mushroom_brown.png",
+  "block.mushroom.red": "squidcoast/images/blocks/mushroom_red.png",
+  "block.mycelium.side": "mycelia/images/blocks/mycelium_side.png",
+  "block.mycelium.top": "mycelia/images/blocks/mycelium_top.png",
+  "block.nether.brick": "basaltdeltas/images/blocks/nether_brick.png",
+  "block.path.grass.side": "highblockhalls/images/blocks/grass_path_side.png",
+  "block.path.grass.top": "highblockhalls/images/blocks/grass_path_top.png",
+  "block.red.sandstone.normal": "cacticanyon/images/blocks/red_sandstone_normal.png",
+  "block.red.sandstone.top": "cacticanyon/images/blocks/red_sandstone_top.png",
+  "block.sand": "abyssalmonument/images/blocks/sand.png",
+  "block.sandstone.top": "abyssalmonument/images/blocks/sandstone_top.png",
+  "block.sapling.acacia": "squidcoast/images/blocks/sapling_acacia.png",
+  "block.sapling.birch": "squidcoast/images/blocks/sapling_birch.png",
+  "block.sapling.jungle": "squidcoast/images/blocks/sapling_jungle.png",
+  "block.sapling.spruce": "squidcoast/images/blocks/sapling_spruce.png",
+  "block.stone.granite": "abyssalmonument/images/blocks/stone_granite.png",
+  "block.stone.slab.side": "cacticanyon/images/blocks/stone_slab_side.png",
+  "block.stone.slab.top": "cacticanyon/images/blocks/stone_slab_top.png",
+  "block.wool.colored.green": "thestronghold/images/blocks/wool_colored_green.png",
+  "block.leaves.acacia.opaque": "squidcoast/images/blocks/leaves_acacia_opaque.png",
+  "block.leaves.acacia.reflective": "squidcoast/images/blocks/leaves_acacia_opaque.png",
+  "block.leaves.big.oak.carried": "mycelia/images/blocks/leaves_birch_Outer.png",
+  "block.leaves.big.oak.opaque": "mycelia/images/blocks/leaves_big_oak_opaque.png",
+  "block.leaves.big.oak.reflective": "mycelia/images/blocks/leaves_big_oak_opaque.png",
+  "block.leaves.birch.top": "creeperwoods/images/blocks/leaves_birch.png",
+  "block.leaves.birch.carried": "creeperwoods/images/blocks/leaves_birch_Outer.png",
+  "block.leaves.birch.opaque": "creeperwoods/images/blocks/leaves_birch_opaque.png",
+  "block.leaves.birch.reflective": "creeperwoods/images/blocks/leaves_birch_opaque.png",
+  "block.leaves.jungle.top": "mycelia/images/blocks/leaves_jungle.png",
+  "block.leaves.jungle.carried": "mycelia/images/blocks/leaves_jungle_outer.png",
+  "block.leaves.jungle.opaque": "mycelia/images/blocks/leaves_oak_opaque.png",
+  "block.leaves.jungle.reflective": "mycelia/images/blocks/leaves_oak_opaque.png",
+  "block.leaves.oak.top": "mycelia/images/blocks/leaves_oak.png",
+  "block.leaves.oak.carried": "mycelia/images/blocks/leaves_jungle_outer.png",
+  "block.leaves.oak.opaque": "mycelia/images/blocks/leaves_oak_opaque.png",
+  "block.leaves.oak.reflective": "mycelia/images/blocks/leaves_oak_opaque.png",
+  "block.leaves.spruce.opaque": "squidcoast/images/blocks/leaves_spruce_opaque.png",
+  "block.leaves.spruce.reflective": "squidcoast/images/blocks/leaves_spruce_opaque.png"
+ }
+}

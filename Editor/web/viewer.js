@@ -139,6 +139,7 @@ const modelShader = program(
 
 // multiplier for red, green, blue, then opacity. The camp's pack is matched to an in-game screenshot.
 const WATER_LOOK = { squidcoast: [0.1, 0.75, 0.68, 0.65], other: [0.85, 0.85, 0.85, 0.65] };
+WATER_LOOK.world = WATER_LOOK.squidcoast;       // a whole Minecraft world: the same water picture, and the far water goes with it
 
 // ---- animation: idle movement and effects loop; doors wait to be asked ----
 const FRAMES_PER_SECOND = 10;               // Minecraft's usual two game ticks a frame
@@ -1852,6 +1853,8 @@ function buildOutlines() {
     ...tile.doors.map(d => outline(d.pos, d.size, [0, 0.9, 1], 'door', d.name)),
     ...(around?.outlines() || []),                              // the rest of the mission, round this tile
     ...(typeof madeOutlines === 'function' ? madeOutlines() : []),       // regions.js, loaded after this
+    ...(typeof foundOutlines === 'function' ? foundOutlines() : []),     // finders.js, too
+    ...(typeof markOutlines === 'function' ? markOutlines() : []),       // marks.js, too
     ...(tile.chests || []).flatMap(c => {                        // a chest of the map's own moves with its label
       const key = `object:${c.actor}`, now = c.actor !== 'placed' && tile.moved[key];
       if (now && !now.length) return [];
@@ -2064,6 +2067,7 @@ function draw(now = performance.now()) {
   if (around) drawModels(m, cut, false, around.models);
   if (typeof madeMeshes !== 'undefined') drawModels(m, cut, false, madeMeshes);      // regions.js: gates, levers and the like
   if (carry) drawModels(m, cut, false, lifted.models, carry.models);
+  if (typeof drawFound === 'function') drawFound(m);
   const marks = !building || typeof selectionLine === 'undefined' ? []
     : [selected() && selectionLine, pasteGhost?.at && pasteGhost.line].filter(Boolean);
   if (building && (cursor || marks.length)) {       // before the water, so it is depth tested against the blocks and seen through water
@@ -3307,6 +3311,7 @@ function pickAt(e) {
   if (!tile) return;
   const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
   if (typeof chooseAt === 'function' && chooseAt(x, y)) return;       // regions.js: a region of your own map was chosen
+  if (typeof markClicked === 'function' && markClicked(x, y)) return;         // marks.js: an entrance or exit of a whole world
   if (editing) { select(pickThing(x, y)); describe(null); }
   else describe(pick(x, y));
 }
@@ -3665,4 +3670,5 @@ async function open(group, id) {
   const wanted = new URLSearchParams(location.search).get('tile') || 'lobby001';
   const first = all.find(t => t.id === wanted);
   if (first) await open(first.group, first.id);
+  if (reply.damaged) status(`Your saved changes could not be read, so the game's maps look untouched. The damaged file is kept in Projects as "${reply.damaged}".`, undefined, true);
 })();

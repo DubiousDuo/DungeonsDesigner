@@ -191,11 +191,9 @@ function putDownPaste() {
 }
 
 // A quarter turn clockwise, seen from above. The data is turned by the server, by the rules it turns pieces with.
-async function turnClipboard() {
-  const { size: [w, h, d], ids, data } = clipboard, held = clipboard;
+async function turnedBox({ size: [w, h, d], ids, data }) {
   const pairs = [...new Set([...ids].map((id, n) => id * 16 + data[n]).filter(key => key >> 4))];
   const reply = await request('/api/turnblocks', { pairs: pairs.map(key => [key >> 4, key & 15]) });
-  if (clipboard !== held) return;
   const turnedData = new Map(pairs.map((key, k) => [key, reply.data[k]]));
   const out = { size: [d, h, w], ids: new Uint16Array(ids.length), data: new Uint8Array(ids.length) };
   for (let y = 0; y < h; y++) for (let z = 0; z < d; z++) for (let x = 0; x < w; x++) {
@@ -203,7 +201,12 @@ async function turnClipboard() {
     out.ids[to] = ids[from];
     out.data[to] = turnedData.get(ids[from] * 16 + data[from]) || 0;
   }
-  clipboard = out;
+  return out;
+}
+async function turnClipboard() {
+  const held = clipboard, turned = await turnedBox(held);
+  if (clipboard !== held) return;
+  clipboard = turned;
   if (pasting) await buildGhost();
 }
 
@@ -240,7 +243,9 @@ async function showPrefabList() {
       await request('/api/myprefabs/remove', { name });
       await showPrefabList();
     };
-    row.append(place, remove);
+    const scatter = Object.assign(document.createElement('button'), { textContent: 'Scatter', title: `Places ${name} all over the selection, at random but never close together` });
+    scatter.onclick = () => { lockMouse(); scatterPrefab(name).catch(error => toast(`Could not scatter it: ${error.message}`, true)); };
+    row.append(place, scatter, remove);
     return row;
   }));
   $('noPrefabs').hidden = prefabs.length > 0;

@@ -129,6 +129,7 @@ def install_script(folder, number, name, trial=None, level=None):
 
 
 REALMS_NAME = "CustomRealms"
+# The script every map so far was played with. Scripts/CustomRealms/lighter.lua is a newer one that was never tried in the game.
 REALMS_SCRIPT = Path(__file__).resolve().parent / "gamemod" / "customrealms.lua"
 
 
@@ -184,19 +185,13 @@ def _has_new_maps(folder):
     return False
 
 
-# True while gamemod/customrealms.lua is newer than the one confirmed in the game: a build then leaves a script that is
-# already there alone. Set it to False once the new one has been tried, or people who update keep the old one.
-SCRIPT_UNTRIED = True
-
-
 def install_realms(mods, label, number, name, trial=None, words=None):
     """The Custom Realms tab (a script mod beside ours) and this map's line in its maps.txt.
     mods: UE4SS's Mods folder. label: what the tab shows for the map.
     trial: {setting: value} for its own reward and modifiers, used when it is started from the tab."""
     folder = Path(mods) / REALMS_NAME
     (folder / "Scripts").mkdir(parents=True, exist_ok=True)
-    if not (SCRIPT_UNTRIED and (folder / "Scripts" / "main.lua").is_file()):
-        shutil.copyfile(REALMS_SCRIPT, folder / "Scripts" / "main.lua")
+    shutil.copyfile(REALMS_SCRIPT, folder / "Scripts" / "main.lua")
     (folder / "enabled.txt").write_text("", encoding="utf-8")
     if not (folder / "mode.txt").exists():                  # how the maps are shown: a 4th realm on the map screen
         (folder / "mode.txt").write_text(REALMS_MODE + "\n", encoding="utf-8")

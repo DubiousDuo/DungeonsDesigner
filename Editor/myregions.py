@@ -49,11 +49,13 @@ STAYS_OPEN = ("slab", "stone")
 LEVERS = {
     "lever": ("Lever on a wall", "Decor/Prefabs/GuideBeacon/BP_DoorLever", "designer_lever"),
     "button": ("Floor button, temple", _JUNGLE + "BP_Button_Temple", "designer_button"),
-    "rune": ("Floor button, ice", "Decor/Prefabs/_Creepingwinter_Structures/Buttons/BP_Button_LS_Rune_Beacon", "designer_button"),
     "crank": ("Drawbridge lever", "Decor/Prefabs/DrawBridge_Switch/BP_Switch_Drawbridge", "designer_lever"),
     "bell": ("Town bell", "Decor/Prefabs/TownBell/BP_Townbell", "designer_bell"),
     "book": ("Magic book", "Decor/Prefabs/_Interactables/MagicBook/BP_MagicBook", "designer_book"),
 }
+# No longer offered: the ice floor button (BP_Button_LS_Rune_Beacon). A rune beacon of the Lost Settlement switches it on; alone
+# it is invisible and can't be pressed, so the map could not be finished (seen in the game, 2026-12-25). Old maps get another.
+GONE = {"rune": "button"}
 BEACONS = {"beacon": ("Guide beacon", "Decor/Prefabs/GuideBeacon/BP_GuideBeacon", "designer_beacon")}
 # Locked gates (9 wide) and exit gates (3 wide). The game never turns these, so each only fits an opening that runs
 # one way, "x" or "z". That holds because level() has the game leave the map unturned. look: (name, blueprint, runs, key)
@@ -130,7 +132,7 @@ def look_of(region):
     """The (name, blueprint, ...) a region has. One that only fits openings running the other way gives its place to
     the first that fits, of the same colour if there is one. "turn": the user says it stood crosswise."""
     table = LOOKS[region["kind"]]
-    look = table.get(region.get("look")) or next(iter(table.values()))
+    look = table.get(GONE.get(region.get("look"), region.get("look"))) or next(iter(table.values()))
     if region["kind"] not in ("lock", "exitgate"):
         return look
     runs = along(region)
@@ -204,7 +206,8 @@ def clean(regions, size, types):
             mobs.append({"type": mob["type"], "count": max(1, min(30, int(mob.get("count", 1))))})
         made = {"kind": kind, "pos": pos, "size": extent, "mobs": mobs}
         if kind in LOOKS:
-            made["look"] = region.get("look") if region.get("look") in LOOKS[kind] else next(iter(LOOKS[kind]))
+            look = GONE.get(region.get("look"), region.get("look"))
+            made["look"] = look if look in LOOKS[kind] else next(iter(LOOKS[kind]))
         if kind in WITH_LINK and region.get("link") in tuple(LETTERS):
             made["link"] = region["link"]
         if kind in ("lock", "exitgate") and region.get("turn"):
